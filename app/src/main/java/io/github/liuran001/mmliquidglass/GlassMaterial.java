@@ -15,13 +15,20 @@ import android.os.Build;
 /* JADX INFO: loaded from: classes.dex */
 final class GlassMaterial {
     private static final float BLUR_DP = 8.0f;
-    /** Clearer live blur used by the floating bottom bar. */
-    private static final float BAR_BLUR_DP = 2.6f;
-    private static final float SATURATION = 1.5f;
+    /** Dynamic low-blur pass driven by GlassConfig.barClarity (0..100). */
+    private static final float SATURATION = 1.35f;
+
+    static float barBlurDp() {
+        float t = 1.0f - (Math.max(0, Math.min(100, GlassConfig.barClarity)) / 100.0f);
+        return 0.4f + (t * t * 3.8f);
+    }
 
     static int surfaceColor(boolean z) {
-        // Ultra-clear translucent glass tint for the floating bottom bar.
-        return z ? 0x1C141618 : 0x18ffffff;
+        float t = 1.0f - (Math.max(0, Math.min(100, GlassConfig.barClarity)) / 100.0f);
+        int alpha = z
+                ? Math.round(0x12 + t * (0x74 - 0x12))
+                : Math.round(0x10 + t * (0x84 - 0x10));
+        return (alpha << 24) | (z ? 0x141618 : 0xffffff);
     }
 
     private GlassMaterial() {
@@ -34,7 +41,7 @@ final class GlassMaterial {
 
     @TargetApi(31)
     static RenderEffect barFrost(float f) {
-        return frost(f, BAR_BLUR_DP);
+        return frost(f, barBlurDp());
     }
 
     @TargetApi(31)

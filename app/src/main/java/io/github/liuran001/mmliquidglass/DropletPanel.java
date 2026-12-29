@@ -20,14 +20,14 @@ import java.lang.ref.WeakReference;
 @TargetApi(31)
 final class DropletPanel extends View {
     private static final float ABERRATION = 1.0f;
-    private static final float AMOUNT_DP = 14.0f;
+    private static final float AMOUNT_DP = 22.0f;
     private static final String INNER_SHADOW_SHADER = "uniform float2 size;\nuniform float radius;\nuniform float blur;\nuniform float alpha;\nfloat radiusAt(float2 coord, float4 radii) {\n    if (coord.x >= 0.0) {\n        if (coord.y <= 0.0) return radii.y; else return radii.z;\n    } else {\n        if (coord.y <= 0.0) return radii.x; else return radii.w;\n    }\n}\nfloat sdRoundedRect(float2 coord, float2 halfSize, float radius) {\n    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));\n    float outside = length(max(cornerCoord, 0.0)) - radius;\n    float inside = min(max(cornerCoord.x, cornerCoord.y), 0.0);\n    return outside + inside;\n}\nfloat2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {\n    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));\n    if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {\n        return sign(coord) * normalize(max(cornerCoord, 0.0));\n    } else {\n        float gradX = step(cornerCoord.y, cornerCoord.x);\n        return sign(coord) * float2(gradX, 1.0 - gradX);\n    }\n}\nhalf4 main(float2 coord) {\n    float2 halfSize = size * 0.5;\n    float sd = sdRoundedRect(coord - halfSize, halfSize, radius);\n    float t = 1.0 - smoothstep(0.0, blur, -sd);\n    half a = half(alpha * t * t);\n    return half4(0.0, 0.0, 0.0, a);\n}\n";
-    private static final String LENS_SHADER = "uniform shader content;\nuniform float2 size;\nuniform float2 offset;\nuniform float4 cornerRadii;\nuniform float refractionHeight;\nuniform float refractionAmount;\nuniform float depthEffect;\nuniform float chromaticAberration;\nfloat radiusAt(float2 coord, float4 radii) {\n    if (coord.x >= 0.0) {\n        if (coord.y <= 0.0) return radii.y; else return radii.z;\n    } else {\n        if (coord.y <= 0.0) return radii.x; else return radii.w;\n    }\n}\nfloat sdRoundedRect(float2 coord, float2 halfSize, float radius) {\n    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));\n    float outside = length(max(cornerCoord, 0.0)) - radius;\n    float inside = min(max(cornerCoord.x, cornerCoord.y), 0.0);\n    return outside + inside;\n}\nfloat2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {\n    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));\n    if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {\n        return sign(coord) * normalize(max(cornerCoord, 0.0));\n    } else {\n        float gradX = step(cornerCoord.y, cornerCoord.x);\n        return sign(coord) * float2(gradX, 1.0 - gradX);\n    }\n}\nfloat circleMap(float x) { return 1.0 - sqrt(1.0 - x * x); }\nhalf4 main(float2 coord) {\n    float2 halfSize = size * 0.5;\n    float2 centeredCoord = (coord + offset) - halfSize;\n    float radius = radiusAt(centeredCoord, cornerRadii);\n    float sd = sdRoundedRect(centeredCoord, halfSize, radius);\n    if (-sd >= refractionHeight) { return content.eval(coord); }\n    sd = min(sd, 0.0);\n    float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;\n    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));\n    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize,            gradRadius) + depthEffect * normalize(centeredCoord));\n    float2 refractedCoord = coord + d * grad;\n    if (chromaticAberration == 0.0) { return content.eval(refractedCoord); }\n    float dispersionIntensity = chromaticAberration            * ((centeredCoord.x * centeredCoord.y) / (halfSize.x * halfSize.y));\n    float2 dispersedCoord = d * grad * dispersionIntensity;\n    half4 color = half4(0.0);\n    half4 red = content.eval(refractedCoord + dispersedCoord);\n    color.r += red.r / 3.5; color.a += red.a / 7.0;\n    half4 orange = content.eval(refractedCoord + dispersedCoord * (2.0 / 3.0));\n    color.r += orange.r / 3.5; color.g += orange.g / 7.0; color.a += orange.a / 7.0;\n    half4 yellow = content.eval(refractedCoord + dispersedCoord * (1.0 / 3.0));\n    color.r += yellow.r / 3.5; color.g += yellow.g / 3.5; color.a += yellow.a / 7.0;\n    half4 green = content.eval(refractedCoord);\n    color.g += green.g / 3.5; color.a += green.a / 7.0;\n    half4 cyan = content.eval(refractedCoord - dispersedCoord * (1.0 / 3.0));\n    color.g += cyan.g / 3.5; color.b += cyan.b / 3.0; color.a += cyan.a / 7.0;\n    half4 blue = content.eval(refractedCoord - dispersedCoord * (2.0 / 3.0));\n    color.b += blue.b / 3.0; color.a += blue.a / 7.0;\n    half4 purple = content.eval(refractedCoord - dispersedCoord);\n    color.r += purple.r / 7.0; color.b += purple.b / 3.0; color.a += purple.a / 7.0;\n    return color;\n}\n";
+    static final String LENS_SHADER = "uniform shader content;\nuniform float2 size;\nuniform float2 offset;\nuniform float4 cornerRadii;\nuniform float refractionHeight;\nuniform float refractionAmount;\nuniform float depthEffect;\nuniform float chromaticAberration;\nfloat radiusAt(float2 coord, float4 radii) {\n    if (coord.x >= 0.0) {\n        if (coord.y <= 0.0) return radii.y; else return radii.z;\n    } else {\n        if (coord.y <= 0.0) return radii.x; else return radii.w;\n    }\n}\nfloat sdRoundedRect(float2 coord, float2 halfSize, float radius) {\n    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));\n    float outside = length(max(cornerCoord, 0.0)) - radius;\n    float inside = min(max(cornerCoord.x, cornerCoord.y), 0.0);\n    return outside + inside;\n}\nfloat2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {\n    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));\n    if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {\n        return sign(coord) * normalize(max(cornerCoord, 0.0));\n    } else {\n        float gradX = step(cornerCoord.y, cornerCoord.x);\n        return sign(coord) * float2(gradX, 1.0 - gradX);\n    }\n}\nfloat circleMap(float x) { return 1.0 - sqrt(1.0 - x * x); }\nhalf4 main(float2 coord) {\n    float2 halfSize = size * 0.5;\n    float2 centeredCoord = (coord + offset) - halfSize;\n    float radius = radiusAt(centeredCoord, cornerRadii);\n    float sd = sdRoundedRect(centeredCoord, halfSize, radius);\n    if (-sd >= refractionHeight) { return content.eval(coord); }\n    sd = min(sd, 0.0);\n    float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;\n    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));\n    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize,            gradRadius) + depthEffect * normalize(centeredCoord));\n    float2 refractedCoord = coord + d * grad;\n    if (chromaticAberration == 0.0) { return content.eval(refractedCoord); }\n    float dispersionIntensity = chromaticAberration            * ((centeredCoord.x * centeredCoord.y) / (halfSize.x * halfSize.y));\n    float2 dispersedCoord = d * grad * dispersionIntensity;\n    half4 color = half4(0.0);\n    half4 red = content.eval(refractedCoord + dispersedCoord);\n    color.r += red.r / 3.5; color.a += red.a / 7.0;\n    half4 orange = content.eval(refractedCoord + dispersedCoord * (2.0 / 3.0));\n    color.r += orange.r / 3.5; color.g += orange.g / 7.0; color.a += orange.a / 7.0;\n    half4 yellow = content.eval(refractedCoord + dispersedCoord * (1.0 / 3.0));\n    color.r += yellow.r / 3.5; color.g += yellow.g / 3.5; color.a += yellow.a / 7.0;\n    half4 green = content.eval(refractedCoord);\n    color.g += green.g / 3.5; color.a += green.a / 7.0;\n    half4 cyan = content.eval(refractedCoord - dispersedCoord * (1.0 / 3.0));\n    color.g += cyan.g / 3.5; color.b += cyan.b / 3.0; color.a += cyan.a / 7.0;\n    half4 blue = content.eval(refractedCoord - dispersedCoord * (2.0 / 3.0));\n    color.b += blue.b / 3.0; color.a += blue.a / 7.0;\n    half4 purple = content.eval(refractedCoord - dispersedCoord);\n    color.r += purple.r / 7.0; color.b += purple.b / 3.0; color.a += purple.a / 7.0;\n    return color;\n}\n";
     static final float PREVIEW_THRESHOLD = 0.001f;
-    private static final float REFRACTION_DP = 10.0f;
+    private static final float REFRACTION_DP = 18.0f;
     private static final float TAB_BACKDROP_REFRACTION_DP = 14.0f;
     private static final float TAB_ZOOM = 0.2f;
-    private static final float WECHAT_ABERRATION = 0.45f;
+    private static final float WECHAT_ABERRATION = 0.55f;
     static final int WECHAT_ACCENT = -16268960;
     private int mAccentCache;
     private final RenderEffect mBackdropEffect;
@@ -174,6 +174,10 @@ final class DropletPanel extends View {
         invalidate();
     }
 
+    float progress() {
+        return this.mProgress;
+    }
+
     void setProgress(float f) {
         if (this.mProgress != f) {
             this.mProgress = f;
@@ -227,7 +231,7 @@ final class DropletPanel extends View {
         if (fMax > PREVIEW_THRESHOLD) {
             int sheenSave = canvas.save();
             canvas.clipPath(this.mClip);
-            mSheen.setAlpha(Math.round(fMax * fMax * 255f));
+            mSheen.setAlpha(Math.round(fMax * fMax * 115f));
             canvas.drawRect(0f, 0f, width, height, mSheen);
             canvas.restoreToCount(sheenSave);
         }
@@ -246,7 +250,7 @@ final class DropletPanel extends View {
             }
         }
         if (fMax > PREVIEW_THRESHOLD) {
-            this.mRim.draw(canvas, width, height, fMin, fMax * fMax * 0.45f);
+            this.mRim.draw(canvas, width, height, fMin, fMax * fMax * 0.12f);
         }
     }
 
@@ -367,7 +371,7 @@ final class DropletPanel extends View {
         runtimeShader.setFloatUniform("cornerRadii", f5, f5, f5, f5);
         runtimeShader.setFloatUniform("refractionHeight", f6 * this.mDensity);
         runtimeShader.setFloatUniform("refractionAmount", (-f7) * this.mDensity);
-        runtimeShader.setFloatUniform("depthEffect", 0.0f);
+        runtimeShader.setFloatUniform("depthEffect", runtimeShader == this.mLens ? 0.35f : 0.0f);
         runtimeShader.setFloatUniform("chromaticAberration", f8);
     }
 

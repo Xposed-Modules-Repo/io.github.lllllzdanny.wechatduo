@@ -25,7 +25,7 @@ final class LiquidGlassPanel extends View {
     private static final String LENS_SHADER = "uniform shader content;\nuniform float2 size;\nuniform float2 offset;\nuniform float4 cornerRadii;\nuniform float refractionHeight;\nuniform float refractionAmount;\nuniform float depthEffect;\nfloat radiusAt(float2 coord, float4 radii) {\n    if (coord.x >= 0.0) {\n        if (coord.y <= 0.0) return radii.y; else return radii.z;\n    } else {\n        if (coord.y <= 0.0) return radii.x; else return radii.w;\n    }\n}\nfloat sdRoundedRect(float2 coord, float2 halfSize, float radius) {\n    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));\n    float outside = length(max(cornerCoord, 0.0)) - radius;\n    float inside = min(max(cornerCoord.x, cornerCoord.y), 0.0);\n    return outside + inside;\n}\nfloat2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {\n    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));\n    if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {\n        return sign(coord) * normalize(max(cornerCoord, 0.0));\n    } else {\n        float gradX = step(cornerCoord.y, cornerCoord.x);\n        return sign(coord) * float2(gradX, 1.0 - gradX);\n    }\n}\nfloat circleMap(float x) { return 1.0 - sqrt(1.0 - x * x); }\nhalf4 main(float2 coord) {\n    float2 halfSize = size * 0.5;\n    float2 centeredCoord = (coord + offset) - halfSize;\n    float radius = radiusAt(centeredCoord, cornerRadii);\n    float sd = sdRoundedRect(centeredCoord, halfSize, radius);\n    if (-sd >= refractionHeight) { return content.eval(coord); }\n    sd = min(sd, 0.0);\n    float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;\n    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));\n    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize,            gradRadius) + depthEffect * normalize(centeredCoord));\n    float2 refractedCoord = coord + d * grad;\n    return content.eval(refractedCoord);\n}\n";
     static final int MIN_SDK = 31;
     private static final float PAD_DP = 24.0f;
-    private static final float REFRACTION_DP = 18.0f;
+    private static final float REFRACTION_DP = 13.0f;
     static final String SDF_SOURCE = "float radiusAt(float2 coord, float4 radii) {\n    if (coord.x >= 0.0) {\n        if (coord.y <= 0.0) return radii.y; else return radii.z;\n    } else {\n        if (coord.y <= 0.0) return radii.x; else return radii.w;\n    }\n}\nfloat sdRoundedRect(float2 coord, float2 halfSize, float radius) {\n    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));\n    float outside = length(max(cornerCoord, 0.0)) - radius;\n    float inside = min(max(cornerCoord.x, cornerCoord.y), 0.0);\n    return outside + inside;\n}\nfloat2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {\n    float2 cornerCoord = abs(coord) - (halfSize - float2(radius));\n    if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {\n        return sign(coord) * normalize(max(cornerCoord, 0.0));\n    } else {\n        float gradX = step(cornerCoord.y, cornerCoord.x);\n        return sign(coord) * float2(gradX, 1.0 - gradX);\n    }\n}\n";
     private final WeakReference<ViewGroup> mBackdropRef;
     private final Paint mBloom;
@@ -37,7 +37,8 @@ final class LiquidGlassPanel extends View {
     private int mChainW;
     private final Path mClip;
     private final float mDensity;
-    private final RenderEffect mFrost;
+    private RenderEffect mFrost;
+    private int mLastClarity = -1;
     private RuntimeShader mHighlightShader;
     private float mInteraction;
     private float mInteractionX;
@@ -175,6 +176,13 @@ final class LiquidGlassPanel extends View {
     }
 
     private void drawPanel(Canvas canvas, int i, int i2, float f, RenderNode renderNode, int[] iArr, float f2) {
+        int clarity = GlassConfig.barClarity;
+        if (clarity != this.mLastClarity) {
+            this.mLastClarity = clarity;
+            this.mFrost = GlassMaterial.barFrost(this.mDensity);
+            this.mChain = null;
+            this.mSurfacePaint.setColor(GlassMaterial.surfaceColor(this.mNight));
+        }
         if (this.mSupported && canvas.isHardwareAccelerated()) {
             try {
                 drawGlass(canvas, i, i2, f, renderNode, iArr, f2);
@@ -228,7 +236,7 @@ final class LiquidGlassPanel extends View {
                     runtimeShader2.setFloatUniform("offset", -i8, -i8);
                     this.mLens.setFloatUniform("cornerRadii", f, f, f, f);
                     this.mLens.setFloatUniform("refractionHeight", Math.min(this.mDensity * REFRACTION_DP, f));
-                    this.mLens.setFloatUniform("refractionAmount", this.mDensity * (-16.0f));
+                    this.mLens.setFloatUniform("refractionAmount", this.mDensity * (-18.0f));
                     this.mLens.setFloatUniform("depthEffect", 0.0f);
                     this.mChain = RenderEffect.createChainEffect(RenderEffect.createRuntimeShaderEffect(this.mLens, "content"), this.mFrost);
                 } else {

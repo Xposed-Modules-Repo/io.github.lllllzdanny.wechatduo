@@ -75,6 +75,9 @@ final class LiquidGlassHostLayout extends FrameLayout {
     private final Paint mShadowPaint;
     private final RectF mTabBounds;
     private final Path mSliderClip = new Path();
+    private final RectF mSliderBounds = new RectF();
+    private android.graphics.RenderNode mSliderLensNode;
+    private android.graphics.RuntimeShader mSliderLensShader;
     private final Paint mLabelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mIconPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF mIconDst = new RectF();
@@ -542,6 +545,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
         float bottom = top + h * sy;
         if (right <= left || bottom <= top) return false;
         float radius = Math.min(right - left, bottom - top) * 0.5f;
+        mSliderBounds.set(left, top, right, bottom);
         mSliderClip.rewind();
         mSliderClip.addRoundRect(left, top, right, bottom, radius, radius, Path.Direction.CW);
         return true;
@@ -579,16 +583,69 @@ final class LiquidGlassHostLayout extends FrameLayout {
         mAccentPaint.setColorFilter(TabColors.tint(accent));
         mAccentPaint.setAlpha(255);
         if (hasSliderClip) {
-            int save = canvas.save();
-            if (canvas.clipPath(this.mSliderClip) && canvas.clipOutPath(this.mBadgeExclusions)) {
-                if (directIcons) {
-                    drawTabIconBitmaps(canvas, viewGroup, true, accent);
-                } else {
-                    drawn |= drawTabPass(canvas, j, z, mAccentPaint, true);
+            float lensP = (mIndicator instanceof DropletPanel)
+                    ? Math.max(0.0f, Math.min(1.0f, ((DropletPanel) mIndicator).progress()))
+                    : 0.0f;
+            boolean usedLens = false;
+            if (Build.VERSION.SDK_INT >= 33 && lensP > DropletPanel.PREVIEW_THRESHOLD && canvas.isHardwareAccelerated()) {
+                try {
+                    if (mSliderLensShader == null) {
+                        mSliderLensShader = new android.graphics.RuntimeShader(DropletPanel.LENS_SHADER);
+                    }
+                    if (mSliderLensNode == null) {
+                        mSliderLensNode = new android.graphics.RenderNode("wxSliderTabLens");
+                    }
+                    int pad = Math.round(24.0f * mDensity);
+                    float sw = mSliderBounds.width();
+                    float sh = mSliderBounds.height();
+                    int nw = Math.max(1, Math.round(sw) + pad * 2);
+                    int nh = Math.max(1, Math.round(sh) + pad * 2);
+                    mSliderLensNode.setPosition(0, 0, nw, nh);
+                    android.graphics.RecordingCanvas rc = mSliderLensNode.beginRecording(nw, nh);
+                    try {
+                        rc.translate(pad - mSliderBounds.left, pad - mSliderBounds.top);
+                        if (directIcons) {
+                            drawTabIconBitmaps(rc, viewGroup, true, accent);
+                        } else {
+                            drawn |= drawTabPass(rc, j, z, mAccentPaint, true);
+                        }
+                        drawTabLabels(rc, viewGroup, accent);
+                    } finally {
+                        mSliderLensNode.endRecording();
+                    }
+                    float sr = Math.min(sw, sh) * 0.5f;
+                    mSliderLensShader.setFloatUniform("size", sw, sh);
+                    mSliderLensShader.setFloatUniform("offset", -pad, -pad);
+                    mSliderLensShader.setFloatUniform("cornerRadii", sr, sr, sr, sr);
+                    mSliderLensShader.setFloatUniform("refractionHeight", lensP * 18.0f * mDensity);
+                    mSliderLensShader.setFloatUniform("refractionAmount", -(lensP * 20.0f * mDensity));
+                    mSliderLensShader.setFloatUniform("depthEffect", 0.30f);
+                    mSliderLensShader.setFloatUniform("chromaticAberration", 0.45f);
+                    mSliderLensNode.setRenderEffect(
+                            android.graphics.RenderEffect.createRuntimeShaderEffect(mSliderLensShader, "content"));
+                    int save = canvas.save();
+                    if (canvas.clipPath(this.mSliderClip) && canvas.clipOutPath(this.mBadgeExclusions)) {
+                        canvas.translate(mSliderBounds.left - pad, mSliderBounds.top - pad);
+                        canvas.drawRenderNode(mSliderLensNode);
+                    }
+                    canvas.restoreToCount(save);
+                    usedLens = true;
+                } catch (Throwable th) {
+                    mSliderLensShader = null;
                 }
-                drawTabLabels(canvas, viewGroup, accent);
             }
-            canvas.restoreToCount(save);
+            if (!usedLens) {
+                int save = canvas.save();
+                if (canvas.clipPath(this.mSliderClip) && canvas.clipOutPath(this.mBadgeExclusions)) {
+                    if (directIcons) {
+                        drawTabIconBitmaps(canvas, viewGroup, true, accent);
+                    } else {
+                        drawn |= drawTabPass(canvas, j, z, mAccentPaint, true);
+                    }
+                    drawTabLabels(canvas, viewGroup, accent);
+                }
+                canvas.restoreToCount(save);
+            }
         } else {
             int tab = 0;
             for (int i = 0; i < viewGroup.getChildCount(); i++) {

@@ -88,6 +88,7 @@ final class WeChatSettings implements ViewTreeObserver.OnGlobalLayoutListener, V
                 add(group, title, sample, HostSettings.CHAT, GlassConfig.FLOATING_CHAT, GlassConfig.floatingChat);
             } else {
                 add(group, title, sample, HostSettings.TABS, GlassConfig.FLOATING_TABS, GlassConfig.floatingTabs);
+                add(group, title, sample, HostSettings.CLARITY, GlassConfig.BAR_CLARITY, false);
                 add(group, title, sample, HostSettings.COLOR, null, false);
                 enableColor(group, GlassConfig.floatingTabs);
             }
@@ -106,11 +107,16 @@ final class WeChatSettings implements ViewTreeObserver.OnGlobalLayoutListener, V
     }
 
     private static void enableColor(LinearLayout group, boolean enabled) {
-        ViewGroup row = (ViewGroup) group.getChildAt(group.getChildCount() - 1);
-        row.setEnabled(enabled);
-        row.getChildAt(0).setAlpha(enabled ? 1f : 0.38f);
-        row.getChildAt(1).setAlpha(enabled ? 1f : 0.38f);
-        row.getChildAt(1).setEnabled(enabled);
+        for (int i = 1; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (!(child instanceof ViewGroup)) continue;
+            ViewGroup row = (ViewGroup) child;
+            if (row.getChildCount() < 2) continue;
+            row.setEnabled(enabled);
+            row.getChildAt(0).setAlpha(enabled ? 1f : 0.38f);
+            row.getChildAt(1).setAlpha(enabled ? 1f : 0.38f);
+            row.getChildAt(1).setEnabled(enabled);
+        }
     }
 
     private static void add(LinearLayout group, TextView source, View sample, String label, String key,
@@ -152,19 +158,23 @@ final class WeChatSettings implements ViewTreeObserver.OnGlobalLayoutListener, V
         title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
 
-        if (key == null) {
+        if (key == null || GlassConfig.BAR_CLARITY.equals(key)) {
             TextView value = new TextView(context);
             value.setTextColor(source.getTextColors());
             value.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             row.addView(value);
+            boolean isClarity = GlassConfig.BAR_CLARITY.equals(key);
             Runnable refresh = () -> {
-                String summary = TabTint.label(GlassConfig.tabColor) + "  ›";
-                value.setText(summary);
-                row.setContentDescription(label + "，" + TabTint.label(GlassConfig.tabColor));
+                String current = isClarity ? (GlassConfig.barClarity + "%") : TabTint.label(GlassConfig.tabColor);
+                value.setText(current + "  ›");
+                row.setContentDescription(label + "，" + current);
             };
             refresh.run();
             row.setFocusable(true);
-            row.setOnClickListener(v -> TabColorPicker.open(v, refresh));
+            row.setOnClickListener(v -> {
+                if (isClarity) BarClarityPicker.open(v, refresh);
+                else TabColorPicker.open(v, refresh);
+            });
             group.addView(row, -1, -2);
             return;
         }
