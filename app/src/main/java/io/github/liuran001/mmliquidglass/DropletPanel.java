@@ -53,6 +53,8 @@ final class DropletPanel extends View {
     private final Paint mSheen = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int[] mSrc;
     private final Path mTabBackdropClip;
+    private final android.graphics.Outline mNodeOutline = new android.graphics.Outline();
+    private RuntimeShader mTabBackdrop3D;
     private RuntimeShader mTabBackdropLens;
     private WeakReference<ViewGroup> mTabRowRef;
     private final Paint mWash;
@@ -144,6 +146,7 @@ final class DropletPanel extends View {
         if (Build.VERSION.SDK_INT >= 33) {
             try {
                 this.mLens = new RuntimeShader(LENS_SHADER);
+                this.mTabBackdrop3D = LiquidGlass3DShader.create();
                 this.mTabBackdropLens = new RuntimeShader(LENS_SHADER);
                 this.mInnerShader = new RuntimeShader(INNER_SHADOW_SHADER);
             } catch (Throwable th) {
@@ -262,19 +265,17 @@ final class DropletPanel extends View {
     }
 
     private void drawPressedShadow(Canvas canvas, int i, int i2, float f, float f2) {
-        int iRound = Math.round((this.mNight ? 38.0f : 26.0f) * f2 * f2);
+        int iRound = Math.round((this.mNight ? 44.0f : 28.0f) * f2 * f2);
         if (iRound <= 0) {
             return;
         }
         Paint paint = this.mShadow;
-        paint.setColor(this.mNight ? 0xff1a1c1e : 0xffffffff);
-        float f3 = this.mDensity;
-        paint.setShadowLayer(12.0f * f3, 0.0f, f3 * 2.0f, iRound << 24);
-        int iSave = canvas.save();
-        canvas.clipOutPath(this.mClip);
-        float inset = 1.5f;
-        canvas.drawRoundRect(inset, inset, i - inset, i2 - inset, Math.max(0.0f, f - inset), Math.max(0.0f, f - inset), this.mShadow);
-        canvas.restoreToCount(iSave);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(iRound << 24);
+        if (paint.getMaskFilter() == null) {
+            paint.setMaskFilter(new android.graphics.BlurMaskFilter(10.0f * this.mDensity, android.graphics.BlurMaskFilter.Blur.OUTER));
+        }
+        canvas.drawRoundRect(0.0f, 0.0f, i, i2, f, f, paint);
     }
 
     private void drawSurfaceTints(Canvas canvas, float f, float f2, float f3, float f4, float f5, float f6) {
@@ -342,30 +343,46 @@ final class DropletPanel extends View {
         }
         LiquidGlassHostLayout liquidGlassHostLayout = (LiquidGlassHostLayout) getParent();
         ViewGeom.unscaledScreenPos(liquidGlassHostLayout, this.mSrc);
-        int iIndicatorInset = liquidGlassHostLayout.indicatorInset();
+        // Use the full LiquidGlassPanel bar bounds (without subtracting indicatorInset)
+        // so the slider lens captures and refracts the bar's actual top/bottom/side highlight border!
         float width = (liquidGlassHostLayout.getWidth() - liquidGlassHostLayout.getPaddingLeft()) - liquidGlassHostLayout.getPaddingRight();
-        float height = ((liquidGlassHostLayout.getHeight() - liquidGlassHostLayout.getPaddingTop()) - liquidGlassHostLayout.getPaddingBottom()) - (iIndicatorInset * 2.0f);
+        float height = (liquidGlassHostLayout.getHeight() - liquidGlassHostLayout.getPaddingTop()) - liquidGlassHostLayout.getPaddingBottom();
         if (width <= 0.0f || height <= 0.0f) {
             return this.mBackdropEffect;
         }
         float paddingLeft = this.mSrc[0] + liquidGlassHostLayout.getPaddingLeft() + liquidGlassHostLayout.pillOffsetX();
-        float y = this.mSrc[1] + getY();
+        float top = this.mSrc[1] + liquidGlassHostLayout.getPaddingTop();
         float fPillScale = liquidGlassHostLayout.pillScale();
         float f2 = ABERRATION - fPillScale;
         paddingLeft += width * f2 * 0.5f;
-        y += f2 * height * 0.5f;
+        top += height * f2 * 0.5f;
         width *= fPillScale;
         height *= fPillScale;
         float fMin = Math.min(width, height) * 0.5f;
-        float f3 = paddingLeft - iArr[0];
         int i = this.mPad;
-        float f4 = f3 + i;
-        float f5 = (y - iArr[1]) + i;
+        float f4 = (paddingLeft - iArr[0]) + i;
+        float f5 = (top - iArr[1]) + i;
         this.mTabBackdropClip.addRoundRect(f4, f5, f4 + width, f5 + height, fMin, fMin, Path.Direction.CW);
+        if (this.mTabBackdrop3D != null) {
+            float tintAmount = 1.0f - (Math.max(0, Math.min(100, GlassConfig.barClarity)) / 100.0f);
+            return LiquidGlass3DShader.buildEffect(
+                    this.mTabBackdrop3D,
+                    this.mBackdropEffect,
+                    f4, f5,
+                    width, height, fMin,
+                    Math.min(this.mDensity * 9.5f, fMin * 0.42f),
+                    this.mDensity * 9.5f,
+                    0.10f,
+                    this.mDensity,
+                    tintAmount,
+                    this.mNight,
+                    width * 0.5f, height * 0.5f,
+                    0.0f);
+        }
         RuntimeShader runtimeShader = this.mTabBackdropLens;
         int i2 = iArr[0];
         int i3 = this.mPad;
-        float f6 = (iArr[1] - i3) - y;
+        float f6 = (iArr[1] - i3) - top;
         float f7 = f * TAB_BACKDROP_REFRACTION_DP;
         setLens(runtimeShader, width, height, (i2 - i3) - paddingLeft, f6, fMin, f7, f7, 0.0f);
         return RenderEffect.createChainEffect(RenderEffect.createRuntimeShaderEffect(this.mTabBackdropLens, "content"), this.mBackdropEffect);
@@ -389,10 +406,16 @@ final class DropletPanel extends View {
         float f2 = i;
         float f3 = i2;
         canvas.scale(scaleX, scaleY, f2 * 0.5f, f3 * 0.5f);
+        // Layer 1: WeChat's underlying page background
         canvas.drawRenderNode(this.mPageNode);
-        if (!this.mTabBackdropClip.isEmpty() && canvas.clipPath(this.mTabBackdropClip)) {
-            canvas.drawRenderNode(this.mBackdropNode);
-            canvas.drawRect(0.0f, 0.0f, f2, f3, this.mPillSurface);
+        // Layer 2: The complete 3D bottom bar (frosted glass + highlight border + side shadow)
+        if (!this.mTabBackdropClip.isEmpty()) {
+            if (this.mTabBackdrop3D != null) {
+                canvas.drawRenderNode(this.mBackdropNode);
+            } else if (canvas.clipPath(this.mTabBackdropClip)) {
+                canvas.drawRenderNode(this.mBackdropNode);
+                canvas.drawRect(0.0f, 0.0f, f2, f3, this.mPillSurface);
+            }
         }
         canvas.restoreToCount(iSave);
     }
@@ -421,8 +444,10 @@ final class DropletPanel extends View {
             // Hardware-composited alpha fade (zero saveLayer allocation) so the
             // lens crossfades seamlessly into LiquidGlassPanel with no pop/twitch.
             this.mNode.setAlpha(f2);
+            this.mNodeOutline.setRoundRect(i6, i6, i6 + i, i6 + i2, f);
+            this.mNode.setOutline(this.mNodeOutline);
+            this.mNode.setClipToOutline(true);
             canvas.save();
-            canvas.clipPath(this.mClip);
             int i7 = this.mPad;
             canvas.translate(-i7, -i7);
             canvas.drawRenderNode(this.mNode);

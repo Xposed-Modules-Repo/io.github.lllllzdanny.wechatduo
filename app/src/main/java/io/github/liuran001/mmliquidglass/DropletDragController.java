@@ -16,10 +16,10 @@ import java.lang.ref.WeakReference;
  * Releasing snaps to that tab and clicks it through WeChat's own listener.
  */
 final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
-    private static final float BAR_GROWTH_DP = 16.0f;
-    private static final float PRESSED_SCALE = 1.3928572f;
-    private static final float SETTLE_FRACTION = 0.10f;
-    private static final float STRETCH_LIMIT = 0.26f;
+    private static final float BAR_GROWTH_DP = 10.0f;
+    private static final float PRESSED_SCALE = 1.32f;
+    private static final float SETTLE_FRACTION = 0.08f;
+    private static final float STRETCH_LIMIT = 0.14f;
 
     private final float mDensity;
     private final int mTouchSlop;
@@ -43,14 +43,14 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
     private int mPointerId = -1;
     private int mSelectedIndex = -1;
     private int mDestinationIndex = -1;
-    // Graceful Apple-Music-style jelly glide: slight overshoot & crisp brake.
+    // Smooth, symmetric glide-and-cushion brake without wild border overshoot.
     // Keep mPress critically damped (1.0f) so the glass border never twitches
     // when contracting back to the resting pill.
-    private final Spring mValue = new Spring(0.72f, 280.0f, 0.001f, 0.0f);
-    private final Spring mVelocity = new Spring(0.48f, 220.0f, 0.010000001f, 0.0f);
+    private final Spring mValue = new Spring(0.86f, 220.0f, 0.001f, 0.0f);
+    private final Spring mVelocity = new Spring(0.80f, 200.0f, 0.010000001f, 0.0f);
     private final Spring mPress = new Spring(1.0f, 380.0f, 0.002f, 0.0f);
-    private final Spring mScaleX = new Spring(0.62f, 240.0f, 0.001f, 1.0f);
-    private final Spring mScaleY = new Spring(0.68f, 240.0f, 0.001f, 1.0f);
+    private final Spring mScaleX = new Spring(0.82f, 240.0f, 0.001f, 1.0f);
+    private final Spring mScaleY = new Spring(0.82f, 240.0f, 0.001f, 1.0f);
 
     private static float clamp(float f, float f2, float f3) {
         return BarDragMath.clamp(f, f2, f3);
@@ -265,7 +265,7 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
         mValue.animateTo(target);
         mVelocity.animateTo(0.0f);
         if (!cancel && wasTap) {
-            // Single tap: keep a smooth expanding glass transition into the tapped tab.
+            // Single tap: smooth symmetric glass cushion into the tapped tab.
             mPress.animateTo(1.0f);
             mScaleX.animateTo(1.22f);
             mScaleY.animateTo(1.22f);
@@ -400,10 +400,11 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
                 host.getPaddingLeft(), host.getPaddingRight(), host.indicatorInset(), count, fallback);
         host.setSlider(highlight);
         indicator.setTranslationX(center - indicatorW * 0.5f - host.getPaddingLeft());
-        float velocity = mVelocity.value() / 10f;
-        float stretchX = clamp(0.75f * velocity, -0.2f, STRETCH_LIMIT);
-        float stretchY = clamp(0.25f * velocity, -0.2f, STRETCH_LIMIT);
-        indicator.setScaleX(mScaleX.value() / (1f - stretchX));
+        // Symmetric speed-based stretch (identical left-to-right and right-to-left)
+        float speed = Math.abs(mVelocity.value()) / 10f;
+        float stretchX = clamp(0.45f * speed, 0f, STRETCH_LIMIT);
+        float stretchY = clamp(0.18f * speed, 0f, 0.08f);
+        indicator.setScaleX(mScaleX.value() * (1f + stretchX));
         indicator.setScaleY(mScaleY.value() * (1f - stretchY));
         host.invalidate();
         if (indicator instanceof DropletPanel) {
