@@ -471,7 +471,7 @@ private fun HeroCard() {
             Text("让微信底栏，像玻璃一样呼吸", color = Color.White.copy(alpha = .94f),
                 fontSize = 17.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(8.dp))
-            Text("跟手滑块 · 微磨砂折射 · 聊天顶栏渐变", color = Color.White.copy(alpha = .78f),
+            Text("液态玻璃微信 · 提前享受 DUO 体验", color = Color.White.copy(alpha = .78f),
                 fontSize = 13.sp)
         }
     }
