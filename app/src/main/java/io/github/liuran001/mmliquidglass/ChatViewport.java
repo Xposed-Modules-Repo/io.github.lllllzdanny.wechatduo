@@ -2,7 +2,6 @@ package io.github.liuran001.mmliquidglass;
 
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.FrameLayout;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.WeakHashMap;
@@ -13,10 +12,11 @@ final class ChatViewport {
     private static boolean attempted, installed;
     private final ViewGroup list;
     private final View wrapper;
-    private final FrameLayout.LayoutParams margins;
+    private final ViewGroup.MarginLayoutParams margins;
     private final int topMargin, bottomMargin;
     private final Object manager;
     private final int[] insets = new int[2];
+    private int marginAbove, marginBelow;
 
     static int extra(Object manager, int side) {
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return 0;
@@ -43,8 +43,8 @@ final class ChatViewport {
         if (list == null || !(list.getParent() instanceof View)) return null;
         View wrapper = (View) list.getParent();
         if (!"com.tencent.mm.ui.chatting.view.MMChattingListView".equals(wrapper.getClass().getName())
-                || !(wrapper.getParent() instanceof FrameLayout)
-                || !(wrapper.getLayoutParams() instanceof FrameLayout.LayoutParams)
+                || !(wrapper.getParent() instanceof ViewGroup)
+                || !(wrapper.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)
                 || wrapper.getLayoutParams().height != ViewGroup.LayoutParams.MATCH_PARENT) return null;
         try {
             Method getter = list.getClass().getMethod("getLayoutManager");
@@ -82,29 +82,36 @@ final class ChatViewport {
         this.manager = manager;
         this.list = list;
         this.wrapper = wrapper;
-        margins = (FrameLayout.LayoutParams) wrapper.getLayoutParams();
+        margins = (ViewGroup.MarginLayoutParams) wrapper.getLayoutParams();
         topMargin = margins.topMargin;
         bottomMargin = margins.bottomMargin;
     }
 
     void update(int above, int below) {
+        update(above, below, below);
+    }
+
+    void update(int above, int extendBelow, int padBelow) {
         // ChatTipsBarGroup animates the RecyclerView padding itself. Only the
         // layout manager sees the additional space reserved for the glass.
-        if (wrapper.getLayoutParams() != margins || (above == 0 && below == 0)) {
+        if (wrapper.getLayoutParams() != margins || (above == 0 && extendBelow == 0 && padBelow == 0)) {
             EXTRAS.remove(manager, insets);
             EXTRAS.remove(list, insets);
             EXTRAS.remove(wrapper, insets);
-            above = below = 0;
+            above = extendBelow = padBelow = 0;
         } else if (EXTRAS.get(manager) != insets) {
             EXTRAS.put(manager, insets);
             EXTRAS.put(list, insets);
             EXTRAS.put(wrapper, insets);
         }
-        if (insets[0] == above && insets[1] == below) return;
+        if (insets[0] == above && insets[1] == padBelow && marginAbove == above && marginBelow == extendBelow) return;
         insets[0] = above;
-        insets[1] = below;
+        insets[1] = padBelow;
+        marginAbove = above;
+        marginBelow = extendBelow;
         margins.topMargin = topMargin - above;
-        margins.bottomMargin = bottomMargin - below;
+        margins.bottomMargin = bottomMargin - extendBelow;
         wrapper.requestLayout();
+        list.requestLayout();
     }
 }

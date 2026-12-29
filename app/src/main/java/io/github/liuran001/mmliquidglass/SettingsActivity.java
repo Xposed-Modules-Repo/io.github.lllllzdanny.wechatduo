@@ -157,22 +157,12 @@ public class SettingsActivity extends Activity {
         page.checkUpdate.setText(waiting ? "正在检查…" : "检查更新");
         page.checkUpdate.setEnabled(!waiting);
         if (!manual || ReleaseCheck.checking) return;
-        String title = error != null ? "检查更新失败" : tag == null ? "已是最新版本" : "发现新版本 " + tag;
-        GlassDialog dialog = new GlassDialog(page, page.dark, title);
-        String detail = error != null ? error : tag == null ? "当前版本与 GitHub 正式版一致或更新。"
-                : "前往 GitHub 查看更新说明和安装包。";
-        dialog.panel.addView(dialog.label(detail, 15, dialog.muted));
-        dialog.button("关闭", false, null);
-        dialog.button("打开 GitHub", true, page::openReleases);
-        dialog.show();
+        ReleaseCheck.showDialog(page, page.dark, tag, ReleaseCheck.downloadUrl(page),
+                ReleaseCheck.releaseNotes(page), error, true);
     }
 
     private void openReleases() {
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(ReleaseCheck.PAGE)));
-        } catch (android.content.ActivityNotFoundException e) {
-            Toast.makeText(this, "未找到可用的浏览器", Toast.LENGTH_SHORT).show();
-        }
+        ReleaseCheck.openUrl(this, ReleaseCheck.downloadUrl(this));
     }
 
     void buildPage() {

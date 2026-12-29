@@ -190,6 +190,10 @@ object DuoSettingsStore {
     var floatingChat by mutableStateOf(true)
     var barClarity by mutableStateOf(60)
     var tabColor by mutableStateOf(TabTint.ORIGINAL)
+    var autoCheckUpdate by mutableStateOf(true)
+    var updateSource by mutableStateOf(ReleaseCheck.SOURCE_GITHUB)
+    var checkingUpdate by mutableStateOf(false)
+    var availableTag by mutableStateOf<String?>(null)
 
     fun load(context: Context) {
         if (loaded) return
@@ -199,6 +203,30 @@ object DuoSettingsStore {
         floatingChat = p.getBoolean(GlassConfig.FLOATING_CHAT, true)
         barClarity = p.getInt(GlassConfig.BAR_CLARITY, 60).coerceIn(0, 100)
         tabColor = p.getInt(GlassConfig.TAB_COLOR, TabTint.ORIGINAL)
+        autoCheckUpdate = ReleaseCheck.isAutoCheckEnabled(context)
+        updateSource = ReleaseCheck.getUpdateSource(context)
+        availableTag = ReleaseCheck.available(context)
+    }
+
+    fun updateAutoCheck(context: Context, enabled: Boolean) {
+        autoCheckUpdate = enabled
+        ReleaseCheck.setAutoCheckEnabled(context, enabled)
+    }
+
+    fun changeUpdateSource(context: Context, source: Int) {
+        updateSource = source
+        ReleaseCheck.setUpdateSource(context, source)
+    }
+
+    fun checkUpdate(activity: ComponentActivity, dark: Boolean, manual: Boolean) {
+        checkingUpdate = true
+        ReleaseCheck.check(activity, manual, !manual) { tag, url, notes, error, wasManual ->
+            checkingUpdate = false
+            availableTag = tag
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                ReleaseCheck.showDialog(activity, dark, tag, url, notes, error, wasManual)
+            }
+        }
     }
 
     fun updateFloatingTabs(context: Context, value: Boolean) {
@@ -254,6 +282,11 @@ class IntroActivity : ComponentActivity() {
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
         setContent {
             val dark = isSystemInDarkTheme()
+            LaunchedEffect(Unit) {
+                if (DuoSettingsStore.autoCheckUpdate) {
+                    DuoSettingsStore.checkUpdate(this@IntroActivity, dark, manual = false)
+                }
+            }
             LaunchedEffect(dark) {
                 WindowInsetsControllerCompat(window, window.decorView).apply {
                     isAppearanceLightStatusBars = !dark
@@ -314,6 +347,8 @@ private fun IntroScreen() {
             item { StatusCard() }
             item { SectionTitle("液态玻璃设置") }
             item { SettingsCard() }
+            item { SectionTitle("应用更新") }
+            item { UpdateCard() }
             item { SectionTitle("使用指南") }
             item { GuideCard() }
             item { ActionCard() }
@@ -659,6 +694,130 @@ private fun openAppColorPicker(context: Context, dark: Boolean) {
     dialog.button("跟随应用", false) { DuoSettingsStore.updateTabColor(context, TabTint.ORIGINAL) }
     dialog.button("取消", false, null)
     dialog.button("确定", true) { DuoSettingsStore.updateTabColor(context, selected) }
+    dialog.show()
+}
+
+@Composable
+private fun UpdateCard() {
+    val context = LocalContext.current
+    val activity = context as? ComponentActivity
+    val colors = MiuixTheme.colorScheme
+    val dark = isSystemInDarkTheme()
+    val checking = DuoSettingsStore.checkingUpdate
+    val tag = DuoSettingsStore.availableTag
+    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("自动检查更新", color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    Text("每次打开模块时自动检查 GitHub 新版本", color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = DuoSettingsStore.autoCheckUpdate,
+                    onCheckedChange = { DuoSettingsStore.updateAutoCheck(context, it) },
+                )
+            }
+            SoftDividerInset()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { openUpdateSourcePicker(context, dark) }
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("更新源", color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        if (DuoSettingsStore.updateSource == ReleaseCheck.SOURCE_CDN)
+                            "CDN 加速源 · 国内高速下载"
+                        else
+                            "GitHub · 官方直连（默认）",
+                        color = colors.onSurfaceVariantSummary,
+                        fontSize = 12.sp,
+                    )
+                }
+                Text(ReleaseCheck.sourceLabel(DuoSettingsStore.updateSource), color = colors.primary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.width(6.dp))
+                Text("›", color = colors.onSurfaceVariantSummary, fontSize = 18.sp)
+            }
+            SoftDividerInset()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(enabled = !checking && activity != null) {
+                        if (activity != null) DuoSettingsStore.checkUpdate(activity, dark, manual = true)
+                    }
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("检查更新", color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        when {
+                            checking -> "正在连接 GitHub 检查最新版本…"
+                            tag != null -> "发现新版本 $tag · 点击查看并下载"
+                            else -> "当前版本 v${BuildConfig.VERSION_NAME}"
+                        },
+                        color = if (tag != null) colors.primary else colors.onSurfaceVariantSummary,
+                        fontSize = 12.sp,
+                    )
+                }
+                if (tag != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.primary.copy(alpha = .14f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    ) {
+                        Text("NEW", color = colors.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text("›", color = colors.onSurfaceVariantSummary, fontSize = 18.sp)
+            }
+        }
+    }
+}
+
+private fun openUpdateSourcePicker(context: Context, dark: Boolean) {
+    val dialog = GlassDialog(context, dark, "选择更新源")
+    val panel = dialog.panel
+    val current = DuoSettingsStore.updateSource
+
+    fun addOption(title: String, desc: String, source: Int) {
+        val selected = current == source
+        val row = android.widget.LinearLayout(context).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            background = dialog.round(if (selected) dialog.inset else android.graphics.Color.TRANSPARENT, 16)
+            setPadding(dialog.dp(16), dialog.dp(12), dialog.dp(16), dialog.dp(12))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                DuoSettingsStore.changeUpdateSource(context, source)
+                dialog.dismiss()
+            }
+        }
+        val t = dialog.label(if (selected) "$title  ✓" else title, 15, if (selected) dialog.accent else dialog.ink).apply {
+            setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+        }
+        val d = dialog.label(desc, 12, dialog.muted)
+        row.addView(t)
+        row.addView(d, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = dialog.dp(3) })
+        panel.addView(row, android.widget.LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dialog.dp(8) })
+    }
+
+    addOption("GitHub（默认）", "直接从 GitHub Releases 检查并下载安装包", ReleaseCheck.SOURCE_GITHUB)
+    addOption("CDN 加速源", "通过国内 CDN 代理加速检查与 APK 下载", ReleaseCheck.SOURCE_CDN)
+    dialog.button("取消", false, null)
     dialog.show()
 }
 
