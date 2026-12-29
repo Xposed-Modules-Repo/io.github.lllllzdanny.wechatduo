@@ -70,7 +70,7 @@
 | 聊天顶栏与悬浮输入栏 | 我 → 设置 → 聊天 →「可按住 转文字」下方（或 App 首页） | 聊天悬浮输入栏 |
 | 底栏强调色 | 我 → 设置 → 底栏图标和文字颜色（或 App 首页） | 预设色 / RGB / `#RRGGBB` |
 
-> 为兼容既有 LSPosed 作用域与配置迁移，`applicationId` 保持为 `io.github.aiexile.liquidglass`。
+> 独立包名：`io.github.lllllzdanny.wechatduo`（适配 LSPosed 官方模块仓库上架）。
 
 ## 本地构建
 
