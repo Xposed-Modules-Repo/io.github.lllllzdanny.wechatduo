@@ -92,11 +92,7 @@ final class LiquidGlassPanel extends View {
         paint2.setColor(-1);
         paint2.setBlendMode(BlendMode.PLUS);
         if (Build.VERSION.SDK_INT >= LENS_MIN_SDK) {
-            try {
-                this.mLens = new RuntimeShader(LENS_SHADER);
-            } catch (IllegalArgumentException e) {
-                LiquidGlassModule.logErr("lens shader rejected", e);
-            }
+            this.mLens = LiquidGlass3DShader.create();
             try {
                 this.mHighlightShader = new RuntimeShader(HIGHLIGHT_SHADER);
             } catch (IllegalArgumentException e2) {
@@ -108,7 +104,10 @@ final class LiquidGlassPanel extends View {
     }
 
     void setTheme(boolean z) {
-        if (this.mNight != z) this.mCaptured = false;
+        if (this.mNight != z) {
+            this.mCaptured = false;
+            this.mChain = null;
+        }
         this.mNight = z;
         this.mSurfacePaint.setColor(GlassMaterial.surfaceColor(z));
         invalidate();
@@ -183,22 +182,26 @@ final class LiquidGlassPanel extends View {
             this.mChain = null;
             this.mSurfacePaint.setColor(GlassMaterial.surfaceColor(this.mNight));
         }
+        boolean drawn3D = false;
         if (this.mSupported && canvas.isHardwareAccelerated()) {
             try {
                 drawGlass(canvas, i, i2, f, renderNode, iArr, f2);
+                drawn3D = Build.VERSION.SDK_INT >= LENS_MIN_SDK && this.mLens != null;
             } catch (Throwable th) {
                 this.mSupported = false;
                 HostDiagnostics.record(this, DiagnosticEvent.RENDER);
                 LiquidGlassModule.logErr("glass draw failed, flat fallback", th);
             }
         }
-        canvas.drawRoundRect(0.0f, 0.0f, i, i2, f, f, this.mSurfacePaint);
-        float f3 = LiquidGlassModule.app() == HostApp.WECHAT ? 0.7f : 0.38f;
-        GlassMaterial.Rim rim = this.mRim;
-        if (this.mNight) {
-            f3 = 0.5f;
+        if (!drawn3D) {
+            canvas.drawRoundRect(0.0f, 0.0f, i, i2, f, f, this.mSurfacePaint);
+            float f3 = LiquidGlassModule.app() == HostApp.WECHAT ? 0.7f : 0.38f;
+            GlassMaterial.Rim rim = this.mRim;
+            if (this.mNight) {
+                f3 = 0.5f;
+            }
+            rim.draw(canvas, i, i2, f, f3);
         }
-        rim.draw(canvas, i, i2, f, f3);
         drawInteractiveHighlight(canvas, i, i2);
     }
 
@@ -227,18 +230,23 @@ final class LiquidGlassPanel extends View {
             int i7 = this.mPad;
             Backdrop.draw(recordingCanvasBeginRecording, viewGroup, z, i6 - i7, iArr[1] - i7, i4, i5);
             renderNode.endRecording();
-            if (this.mChain == null || this.mChainW != i || this.mChainH != i2) {
+            if (this.mChain == null || this.mChainW != i || this.mChainH != i2 || this.mInteraction > 0.001f) {
                 RuntimeShader runtimeShader = this.mLens;
                 if (Build.VERSION.SDK_INT >= LENS_MIN_SDK && runtimeShader != null) {
-                    runtimeShader.setFloatUniform("size", i, i2);
-                    RuntimeShader runtimeShader2 = this.mLens;
-                    int i8 = this.mPad;
-                    runtimeShader2.setFloatUniform("offset", -i8, -i8);
-                    this.mLens.setFloatUniform("cornerRadii", f, f, f, f);
-                    this.mLens.setFloatUniform("refractionHeight", Math.min(this.mDensity * REFRACTION_DP, f));
-                    this.mLens.setFloatUniform("refractionAmount", this.mDensity * (-18.0f));
-                    this.mLens.setFloatUniform("depthEffect", 0.0f);
-                    this.mChain = RenderEffect.createChainEffect(RenderEffect.createRuntimeShaderEffect(this.mLens, "content"), this.mFrost);
+                    float tintAmount = 1.0f - (Math.max(0, Math.min(100, GlassConfig.barClarity)) / 100.0f);
+                    this.mChain = LiquidGlass3DShader.buildEffect(
+                            runtimeShader,
+                            this.mFrost,
+                            this.mPad, this.mPad,
+                            i, i2, f,
+                            Math.min(this.mDensity * 9.5f, f * 0.42f),
+                            this.mDensity * 9.5f,
+                            0.10f,
+                            this.mDensity,
+                            tintAmount,
+                            this.mNight,
+                            this.mInteractionX, i2 * 0.5f,
+                            this.mInteraction);
                 } else {
                     this.mChain = this.mFrost;
                 }
@@ -246,8 +254,11 @@ final class LiquidGlassPanel extends View {
                 this.mChainH = i2;
             }
             renderNode.setRenderEffect(this.mChain);
+            android.graphics.Outline nodeOutline = new android.graphics.Outline();
+            nodeOutline.setRoundRect(i3, i3, i3 + i, i3 + i2, f);
+            renderNode.setOutline(nodeOutline);
+            renderNode.setClipToOutline(true);
             canvas.save();
-            canvas.clipPath(this.mClip);
             int i9 = this.mPad;
             canvas.translate(-i9, -i9);
             canvas.drawRenderNode(renderNode);

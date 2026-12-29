@@ -1417,7 +1417,33 @@ final class WeChatComposer extends Drawable {
             chatBackgroundRoot.getLocationInWindow(probeLoc);
             top -= Math.max(0, probeLoc[1]);
         }
-        if (viewport != null) {
+        if (messageList != null && row != null && row.isShown()) {
+            int[] listLoc = new int[2];
+            int[] rowLoc = new int[2];
+            messageList.getLocationInWindow(listLoc);
+            row.getLocationInWindow(rowLoc);
+            int listBottomInWin = listLoc[1] + messageList.getHeight();
+            int barTopInWin = rowLoc[1];
+            int barOverlap = Math.max(0, listBottomInWin - barTopInWin);
+            if (viewport != null) {
+                int below = hasVisiblePanelContent() ? Math.min(footer.getTop() + row.getHeight(), bottom) : bottom;
+                int extendBelow = Math.max(0, below - chatContent.getBottom());
+                int effectiveBottom = Math.max(chatContent.getBottom(), below);
+                int padBelow = Math.max(Math.max(extendBelow, barOverlap), Math.max(0, effectiveBottom - footer.getTop()));
+                viewport.update(-top, extendBelow, padBelow);
+            } else if (barOverlap > 0) {
+                int targetPad = barOverlap + Math.round(6f * density);
+                if (messageList.getPaddingBottom() < targetPad) {
+                    messageList.setClipToPadding(false);
+                    messageList.setPadding(
+                            messageList.getPaddingLeft(),
+                            messageList.getPaddingTop(),
+                            messageList.getPaddingRight(),
+                            targetPad);
+                }
+            }
+            ensureLatestMessageAboveBar(barTopInWin);
+        } else if (viewport != null) {
             int below = hasVisiblePanelContent() ? Math.min(footer.getTop() + row.getHeight(), bottom) : bottom;
             int extendBelow = Math.max(0, below - chatContent.getBottom());
             int effectiveBottom = Math.max(chatContent.getBottom(), below);
@@ -1437,6 +1463,31 @@ final class WeChatComposer extends Drawable {
             sizeWallpaper(holder, top, target);
             extendedHeight = target;
             wallpaperResized = true;
+        }
+    }
+
+    private void ensureLatestMessageAboveBar(int barTopInWin) {
+        if (messageList == null || !messageList.isShown() || messageList.getChildCount() == 0) return;
+        // Only push up when already at the bottom (e.g. right after sending a message).
+        if (messageList.canScrollVertically(1)) return;
+        View last = null;
+        int maxBottom = Integer.MIN_VALUE;
+        int[] childLoc = new int[2];
+        for (int i = messageList.getChildCount() - 1; i >= 0; i--) {
+            View child = messageList.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE || child.getHeight() <= 0) continue;
+            child.getLocationInWindow(childLoc);
+            int b = childLoc[1] + child.getHeight();
+            if (b > maxBottom) {
+                maxBottom = b;
+                last = child;
+            }
+        }
+        if (last == null) return;
+        int desiredMaxBottom = barTopInWin - Math.round(6f * density);
+        int excess = maxBottom - desiredMaxBottom;
+        if (excess > 2 && excess < Math.round(240f * density)) {
+            messageList.scrollBy(0, excess);
         }
     }
 

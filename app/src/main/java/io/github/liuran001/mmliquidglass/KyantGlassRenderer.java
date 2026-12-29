@@ -15,7 +15,8 @@ final class KyantGlassRenderer {
     private final ComposerContour contour = new ComposerContour();
     private final float[] corners = new float[8];
     private final Surface[] surfaces = new Surface[7];
-    private Paint shadow;
+    private Paint shadowLight;
+    private Paint shadowDark;
     private Paint headerShadowMask;
     private final boolean inlineShadow;
     private boolean failed;
@@ -77,22 +78,19 @@ final class KyantGlassRenderer {
             if (!failed && Build.VERSION.SDK_INT >= 31 && raw != null && canvas.isHardwareAccelerated()) {
                 try {
                     if (inlineShadow && kind != PANEL) {
-                        if (shadow == null) shadow = KyantLens.shadowPaint(dp);
-                        int outside = canvas.save();
-                        try {
-                            canvas.clipOutPath(outline);
-                            if (kind == HEADER_BUTTON) drawHeaderShadow(canvas, outline, rect);
-                            else canvas.drawPath(outline, shadow);
-                        } finally {
-                            canvas.restoreToCount(outside);
-                        }
+                        Paint sp = outerShadowPaint(night);
+                        if (kind == HEADER_BUTTON) drawHeaderShadow(canvas, outline, rect, sp);
+                        else canvas.drawPath(outline, sp);
                     }
                     Surface s = surfaces[slot];
                     if (s == null || s.kind != kind || ((kind == BAR || kind == PANEL) && s.radius != r)) {
                         s = surfaces[slot] = new Surface(dp, kind, r);
                     }
-                    canvas.clipPath(outline);
-                    s.draw(canvas, raw, pad, rect, luminance);
+                    boolean useHardwareOutline = s.uses3D && outline == clip;
+                    if (!useHardwareOutline) {
+                        canvas.clipPath(outline);
+                    }
+                    s.draw(canvas, raw, pad, rect, luminance, night, light, glow, useHardwareOutline);
                     surface = s;
                 } catch (RuntimeException | LinkageError e) {
                     failed = true;
@@ -100,6 +98,9 @@ final class KyantGlassRenderer {
                 }
             }
             if (surface == null) canvas.clipPath(outline);
+            if (surface != null && surface.uses3D) {
+                return;
+            }
             int color;
             if (surface == null) color = night ? 0xd5303034 : 0xc8fafafa;
             else color = GlassMaterial.kyantFillColor(kind, night, luminance);
@@ -121,10 +122,29 @@ final class KyantGlassRenderer {
         }
     }
 
+    private Paint outerShadowPaint(boolean night) {
+        if (night) {
+            if (shadowDark == null) {
+                shadowDark = new Paint(Paint.ANTI_ALIAS_FLAG);
+                shadowDark.setStyle(Paint.Style.FILL);
+                shadowDark.setColor(0x45000000);
+                shadowDark.setMaskFilter(new BlurMaskFilter(9f * dp, BlurMaskFilter.Blur.OUTER));
+            }
+            return shadowDark;
+        }
+        if (shadowLight == null) {
+            shadowLight = new Paint(Paint.ANTI_ALIAS_FLAG);
+            shadowLight.setStyle(Paint.Style.FILL);
+            shadowLight.setColor(0x22000000);
+            shadowLight.setMaskFilter(new BlurMaskFilter(11f * dp, BlurMaskFilter.Blur.OUTER));
+        }
+        return shadowLight;
+    }
+
     // Fade in only the outside shadow below the button's top edge. The status
     // strip ends at toolbar y=0, even while the pressed glass moves upwards.
     @androidx.annotation.RequiresApi(31)
-    private void drawHeaderShadow(Canvas canvas, Path outline, RectF rect) {
+    private void drawHeaderShadow(Canvas canvas, Path outline, RectF rect, Paint sp) {
         if (headerShadowMask == null) {
             headerShadowMask = new Paint();
             headerShadowMask.setBlendMode(BlendMode.DST_IN);
@@ -132,12 +152,12 @@ final class KyantGlassRenderer {
                     Color.TRANSPARENT, Color.BLACK, Shader.TileMode.CLAMP));
         }
         float top = Math.max(0f, -rect.top);
-        float pad = 3f * shadow.getShadowLayerRadius() + Math.abs(shadow.getShadowLayerDy());
+        float pad = 24f * dp;
         float right = rect.width() + pad, bottom = rect.height() + pad;
         int layer = canvas.saveLayer(-pad, top, right, bottom, null);
         try {
             canvas.clipRect(-pad, top, right, bottom);
-            canvas.drawPath(outline, shadow);
+            canvas.drawPath(outline, sp);
             canvas.translate(0, top);
             canvas.drawRect(-pad, 0, right, bottom - top, headerShadowMask);
         } finally {
@@ -148,22 +168,62 @@ final class KyantGlassRenderer {
     @TargetApi(31)
     private static final class Surface {
         final RenderNode layer = new RenderNode("Kyant Backdrop");
+        final Outline nodeOutline = new Outline();
         final KyantLens lens;
+        final RuntimeShader shader3D;
+        final boolean uses3D;
+        final float dp;
         final float radius;
         final int kind;
         Shader highlight;
         float lastLum = -1f;
+        float lastGlow = -1f;
         int lastClarity = -1;
+        boolean lastNight;
         Surface(float dp, int kind, float radius) {
+            this.dp = dp;
             this.kind = kind;
             this.radius = radius;
             lens = new KyantLens(dp, kind, radius);
+            if (Build.VERSION.SDK_INT >= 33 && kind != PANEL) {
+                shader3D = LiquidGlass3DShader.create();
+            } else {
+                shader3D = null;
+            }
+            uses3D = shader3D != null;
         }
 
-        void draw(Canvas canvas, RenderNode source, int pad, RectF rect, float lum) {
+        void draw(Canvas canvas, RenderNode source, int pad, RectF rect, float lum,
+                  boolean night, float[] light, float glow, boolean useHardwareOutline) {
             int w = (int) Math.ceil(rect.width()), h = (int) Math.ceil(rect.height());
             int clarity = GlassConfig.barClarity;
-            if (layer.getWidth() != w || layer.getHeight() != h || lastClarity != clarity ||
+            if (uses3D && Build.VERSION.SDK_INT >= 33) {
+                if (layer.getWidth() != w || layer.getHeight() != h || lastClarity != clarity
+                        || lastNight != night || Math.abs(lastGlow - glow) > 0.001f) {
+                    layer.setPosition(0, 0, w, h);
+                    float tint = 1.0f - (Math.max(0, Math.min(100, clarity)) / 100.0f);
+                    float blurDp = GlassMaterial.kyantBlurDp(kind, lum);
+                    RenderEffect pre = GlassMaterial.frost(dp, blurDp);
+                    float r = radius > 0f ? radius : Math.min(w, h) * 0.5f;
+                    if (useHardwareOutline) {
+                        nodeOutline.setRoundRect(0, 0, w, h, r);
+                        layer.setOutline(nodeOutline);
+                        layer.setClipToOutline(true);
+                    } else {
+                        layer.setClipToOutline(false);
+                    }
+                    float bevel = Math.min((kind == BAR ? 9.5f : 9f) * dp, Math.min(w, h) * 0.42f);
+                    float refract = (kind == BAR ? 9.5f : 9f) * dp;
+                    float tx = light != null ? (light[0] - rect.left) : w * 0.5f;
+                    float ty = light != null ? (light[1] - rect.top) : h * 0.5f;
+                    layer.setRenderEffect(LiquidGlass3DShader.buildEffect(
+                            shader3D, pre, 0f, 0f, w, h, r, bevel, refract,
+                            0.10f, dp, tint, night, tx, ty, glow));
+                    lastClarity = clarity;
+                    lastNight = night;
+                    lastGlow = glow;
+                }
+            } else if (layer.getWidth() != w || layer.getHeight() != h || lastClarity != clarity ||
                     (kind == PANEL && Math.abs(lastLum - lum) > .02f)) {
                 layer.setPosition(0, 0, w, h);
                 highlight = lens.configure(canvas, layer, w, h, lum);

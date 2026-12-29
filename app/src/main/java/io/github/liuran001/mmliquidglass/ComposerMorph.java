@@ -38,8 +38,7 @@ final class ComposerMorph {
     }
 
     float leftPullDp() {
-        float split = 4.2f * pulse(0f, .26f, .68f) - .6f * pulse(.68f, .81f, 1f);
-        return blend(split, 2.6f * pulse(.56f, .85f, 1f));
+        return 0f;
     }
 
     float rightPullDp() {
@@ -64,7 +63,7 @@ final class ComposerMorph {
     }
 
     float toggleNeckDp() {
-        return blend(13f * pulse(.06f, .30f, .61f), 10f * pulse(.50f, .84f, 1f));
+        return 0f;
     }
 
     static float dragReach(float dx, float dy, float dp) {
@@ -78,8 +77,7 @@ final class ComposerMorph {
     }
 
     float toggleScale() {
-        float swell = blend(pulse(0f, .14f, .38f), pulse(.58f, .87f, 1f));
-        return 1f + .065f * swell;
+        return 1f;
     }
 
     float iconOpacity() {

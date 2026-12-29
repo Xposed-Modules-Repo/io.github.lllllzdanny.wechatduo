@@ -42,10 +42,11 @@ final class ChatViewport {
     static ChatViewport bind(ViewGroup list) {
         if (list == null || !(list.getParent() instanceof View)) return null;
         View wrapper = (View) list.getParent();
+        int h = wrapper.getLayoutParams().height;
         if (!"com.tencent.mm.ui.chatting.view.MMChattingListView".equals(wrapper.getClass().getName())
                 || !(wrapper.getParent() instanceof ViewGroup)
                 || !(wrapper.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)
-                || wrapper.getLayoutParams().height != ViewGroup.LayoutParams.MATCH_PARENT) return null;
+                || (h != ViewGroup.LayoutParams.MATCH_PARENT && h != 0)) return null;
         try {
             Method getter = list.getClass().getMethod("getLayoutManager");
             Class<?> type = getter.getReturnType();
