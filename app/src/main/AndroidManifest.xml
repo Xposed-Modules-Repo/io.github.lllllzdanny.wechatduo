@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <queries>
+        <package android:name="com.tencent.mm" />
+    </queries>
+    <application
+        android:description="@string/module_description"
+        android:hasCode="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <provider android:name=".DiagnosticProvider"
+            android:authorities="${applicationId}.diagnostics"
+            android:exported="true" />
+        <activity android:name=".AboutActivity" android:exported="false" />
+        <activity android:name=".IntroActivity" android:exported="true" />
+        <activity android:name=".SettingsActivity" android:exported="true" />
+        <!-- 桌面图标入口；可由「隐藏桌面图标」开关独立启停。 -->
+        <activity-alias
+            android:name=".LauncherAlias"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:targetActivity=".IntroActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <!-- LSPosed 等管理器在隐藏桌面图标后仍可通过 MAIN + INFO 打开本界面。 -->
+        <activity-alias
+            android:name=".InfoAlias"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:targetActivity=".IntroActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.INFO" />
+            </intent-filter>
+        </activity-alias>
+        <provider
+            android:name="io.github.libxposed.service.XposedProvider"
+            android:authorities="${applicationId}.XposedService"
+            android:exported="true" />
+    </application>
+</manifest>

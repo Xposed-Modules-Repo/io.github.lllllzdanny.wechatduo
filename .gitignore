@@ -1,0 +1,25 @@
+.gradle/
+.idea/
+*.iml
+local.properties
+build/
+*.jks
+*.keystore
+*.p12
+*.dpapi
+
+# Local engineering notes, host inspection and release drafts
+/BUILDING.md
+/COMPATIBILITY.md
+/HANDOFF.md
+/tools/CheckHost.java
+/release-notes/
+/local/
+*.apk
+*.idsig
+*.aab
+*.log
+*.env
+
+# Locally built installable artifacts
+/dist/

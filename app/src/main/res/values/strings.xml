@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WeChat-Duo</string>
+    <string name="module_description">WeChat-Duo：支持微信的液态玻璃模块，为微信添加跟手玻璃底栏、聊天顶栏磨砂和悬浮输入栏。可在模块首页隐藏桌面图标。</string>
+    <string name="framework_scope">%1$s   ·   %2$s</string>
+</resources>

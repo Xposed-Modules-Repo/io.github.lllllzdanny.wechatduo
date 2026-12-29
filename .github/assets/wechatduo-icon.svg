@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Back Emerald Liquid Glass Chat Bubble -->
+    <linearGradient id="backFill" x1="12%" y1="6%" x2="88%" y2="94%">
+      <stop offset="0%" stop-color="#3EF58B" stop-opacity="0.94"/>
+      <stop offset="46%" stop-color="#0AC964" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#039247" stop-opacity="0.96"/>
+    </linearGradient>
+    <radialGradient id="backCaustic" cx="68%" cy="76%" r="58%">
+      <stop offset="0%" stop-color="#BAFFDC" stop-opacity="0.62"/>
+      <stop offset="52%" stop-color="#22E577" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#07C160" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="backSpecular" x1="14%" y1="0%" x2="62%" y2="82%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.80"/>
+      <stop offset="40%" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="backRim" x1="8%" y1="4%" x2="92%" y2="96%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.96"/>
+      <stop offset="36%" stop-color="#C8FFE3" stop-opacity="0.58"/>
+      <stop offset="72%" stop-color="#7AEBFF" stop-opacity="0.50"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.82"/>
+    </linearGradient>
+
+    <!-- Front Frosted Crystal Liquid Glass Chat Bubble -->
+    <linearGradient id="frontFill" x1="10%" y1="6%" x2="92%" y2="94%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.90"/>
+      <stop offset="40%" stop-color="#E8FFF3" stop-opacity="0.76"/>
+      <stop offset="100%" stop-color="#B8F7D6" stop-opacity="0.80"/>
+    </linearGradient>
+    <radialGradient id="frontRefract" cx="32%" cy="28%" r="68%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.86"/>
+      <stop offset="54%" stop-color="#C6FCE0" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#08C260" stop-opacity="0.18"/>
+    </radialGradient>
+    <linearGradient id="frontRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="38%" stop-color="#D2FFF0" stop-opacity="0.86"/>
+      <stop offset="72%" stop-color="#84E8FF" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#0AB85C" stop-opacity="0.58"/>
+    </linearGradient>
+    <linearGradient id="frontSheen" x1="10%" y1="0%" x2="55%" y2="90%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.84"/>
+      <stop offset="44%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Subtle emerald ambient reflection on white floor -->
+    <radialGradient id="floorGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#10D86E" stop-opacity="0.16"/>
+      <stop offset="62%" stop-color="#07C160" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#07C160" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Filters -->
+    <filter id="backShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="26" stdDeviation="28" flood-color="#057D3E" flood-opacity="0.22"/>
+    </filter>
+    <filter id="frontShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="-8" dy="20" stdDeviation="22" flood-color="#046C35" flood-opacity="0.20"/>
+    </filter>
+
+    <!-- Smooth Organic iOS-style Chat Bubble Paths (No sharp beak, no eyes) -->
+    <clipPath id="backClip">
+      <path d="M 412 198 C 254 198 134 302 134 434 C 134 504 168 566 222 608 C 216 646 196 680 170 704 C 216 704 268 688 308 658 C 340 666 376 670 412 670 C 570 670 690 566 690 434 C 690 302 570 198 412 198 Z"/>
+    </clipPath>
+    <clipPath id="frontClip">
+      <path d="M 632 426 C 494 426 388 518 388 634 C 388 750 494 842 632 842 C 664 842 694 838 722 830 C 758 856 804 870 844 870 C 822 848 804 818 798 784 C 846 746 876 694 876 634 C 876 518 770 426 632 426 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Pure White Background -->
+  <rect width="1024" height="1024" fill="#FFFFFF"/>
+
+  <!-- Soft green caustic glow on white -->
+  <ellipse cx="490" cy="650" rx="350" ry="230" fill="url(#floorGlow)"/>
+
+  <!-- 1. Back Layer: Pure Emerald Liquid Glass Chat Bubble -->
+  <g filter="url(#backShadow)">
+    <path d="M 412 198 C 254 198 134 302 134 434 C 134 504 168 566 222 608 C 216 646 196 680 170 704 C 216 704 268 688 308 658 C 340 666 376 670 412 670 C 570 670 690 566 690 434 C 690 302 570 198 412 198 Z"
+          fill="url(#backFill)"/>
+    <g clip-path="url(#backClip)">
+      <ellipse cx="510" cy="548" rx="250" ry="185" fill="url(#backCaustic)"/>
+      <ellipse cx="348" cy="252" rx="255" ry="126" transform="rotate(-9 348 252)" fill="url(#backSpecular)"/>
+    </g>
+    <path d="M 412 198 C 254 198 134 302 134 434 C 134 504 168 566 222 608 C 216 646 196 680 170 704 C 216 704 268 688 308 658 C 340 666 376 670 412 670 C 570 670 690 566 690 434 C 690 302 570 198 412 198 Z"
+          fill="none" stroke="url(#backRim)" stroke-width="7"/>
+  </g>
+
+  <!-- 2. Front Layer: Frosted Crystal Liquid Glass Chat Bubble -->
+  <g filter="url(#frontShadow)">
+    <path d="M 632 426 C 494 426 388 518 388 634 C 388 750 494 842 632 842 C 664 842 694 838 722 830 C 758 856 804 870 844 870 C 822 848 804 818 798 784 C 846 746 876 694 876 634 C 876 518 770 426 632 426 Z"
+          fill="url(#frontFill)"/>
+    <g clip-path="url(#frontClip)">
+      <!-- Refracted emerald overlap glow -->
+      <ellipse cx="478" cy="510" rx="205" ry="170" fill="#18DC70" fill-opacity="0.22"/>
+      <!-- Inner crystal depth -->
+      <ellipse cx="590" cy="552" rx="245" ry="180" fill="url(#frontRefract)"/>
+      <!-- Curved top glass reflection -->
+      <ellipse cx="584" cy="472" rx="215" ry="88" transform="rotate(-7 584 472)" fill="url(#frontSheen)"/>
+    </g>
+    <path d="M 632 426 C 494 426 388 518 388 634 C 388 750 494 842 632 842 C 664 842 694 838 722 830 C 758 856 804 870 844 870 C 822 848 804 818 798 784 C 846 746 876 694 876 634 C 876 518 770 426 632 426 Z"
+          fill="none" stroke="url(#frontRim)" stroke-width="7"/>
+
+    <!-- Universal 3-dot messaging indicator in emerald crystal -->
+    <circle cx="540" cy="634" r="24" fill="#08BC5D" fill-opacity="0.88"/>
+    <circle cx="632" cy="634" r="24" fill="#08BC5D" fill-opacity="0.88"/>
+    <circle cx="724" cy="634" r="24" fill="#08BC5D" fill-opacity="0.88"/>
+    <!-- Tiny specular glints on each dot -->
+    <circle cx="533" cy="626" r="6" fill="#FFFFFF" fill-opacity="0.72"/>
+    <circle cx="625" cy="626" r="6" fill="#FFFFFF" fill-opacity="0.72"/>
+    <circle cx="717" cy="626" r="6" fill="#FFFFFF" fill-opacity="0.72"/>
+  </g>
+</svg>
