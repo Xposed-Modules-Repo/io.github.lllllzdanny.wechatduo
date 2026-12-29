@@ -5,7 +5,7 @@
 <h1 align="center">WeChatDuo</h1>
 
 <p align="center">
-  <strong>微信液态玻璃界面增强模块 · LSPosed (libxposed API 102)</strong>
+  <strong>微信 8.0.81 液态玻璃界面增强模块 · LSPosed (libxposed API 102)</strong>
 </p>
 
 <p align="center">
@@ -58,16 +58,17 @@
 
 1. 确保设备已安装支持 **libxposed API 102** 的 LSPosed 框架（建议 **Android 13+**，完整 AGSL 折射需硬件加速）。
 2. 安装 WeChatDuo APK。
-3. 在 LSPosed 中启用 **WeChatDuo**，作用域勾选 **微信**。
+3. 在 LSPosed 中启用 **WeChatDuo**，作用域勾选 **微信**（支持范围：**微信 8.0.81**）。
 4. 强行停止并重新打开微信即可生效。
 
 ### 微信内开关位置
 
 | 功能 | 入口路径 | 开关名称 |
 |---|---|---|
-| 首页悬浮底栏 | 我 → 设置 → 界面与显示 →「支持横屏模式」下方 | 首页悬浮底栏 |
-| 聊天顶栏与悬浮输入栏 | 我 → 设置 → 聊天 →「可按住 转文字」下方 | 聊天悬浮输入栏 |
-| 底栏强调色 | 我 → 设置 → 底栏图标和文字颜色 | 预设色 / RGB / `#RRGGBB` |
+| 首页悬浮底栏 | 我 → 设置 → 界面与显示 →「支持横屏模式」下方（或 App 首页） | 首页悬浮底栏 |
+| 全局液态玻璃通透度 | 我 → 设置 → 界面与显示（或 App 首页） | 全局液态玻璃通透度（0%–100%，默认 60%） |
+| 聊天顶栏与悬浮输入栏 | 我 → 设置 → 聊天 →「可按住 转文字」下方（或 App 首页） | 聊天悬浮输入栏 |
+| 底栏强调色 | 我 → 设置 → 底栏图标和文字颜色（或 App 首页） | 预设色 / RGB / `#RRGGBB` |
 
 > 为兼容既有 LSPosed 作用域与配置迁移，`applicationId` 保持为 `io.github.aiexile.liquidglass`。
 

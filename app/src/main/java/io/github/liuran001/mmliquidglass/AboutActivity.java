@@ -29,7 +29,7 @@ public final class AboutActivity extends SettingsActivity {
         info(project, "上游维护", "AieXile");
         info(project, "原作", "liuran001");
         info(project, "底栏交互参考", "HaperWu");
-        info(project, "支持范围", "仅微信");
+        info(project, "支持范围", "微信 8.0.81");
         divider(project);
         add(project, text("项目地址", 14, MUTED, false), 14);
         TextView link = action("github.com/llllLzDanny/" + PROJECT);
