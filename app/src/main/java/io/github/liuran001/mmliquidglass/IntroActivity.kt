@@ -7,6 +7,7 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -45,7 +46,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -213,7 +216,7 @@ private fun IntroScreen() {
         topBar = {
             FrostedTopBar {
                 TopAppBar(
-                    title = "WeChat-Duo",
+                    title = "WeChatDuo",
                     subtitle = "微信专属液态玻璃",
                     largeTitle = "概览",
                     color = Color.Transparent,
@@ -333,18 +336,33 @@ private fun HeroCard() {
             }
         }
         Column(Modifier.padding(24.dp)) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = .18f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
             ) {
-                Text("v${BuildConfig.VERSION_NAME} · 微信专属", color = Color.White, fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold)
+                Column(modifier = Modifier.weight(1f)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = .18f))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text("v${BuildConfig.VERSION_NAME} · 微信专属", color = Color.White, fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text("WeChatDuo", color = Color.White, fontSize = 34.sp,
+                        fontWeight = FontWeight.Bold, letterSpacing = (-.5).sp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Image(
+                    painter = painterResource(R.drawable.wechatduo_logo),
+                    contentDescription = "WeChatDuo Logo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(68.dp),
+                )
             }
-            Spacer(Modifier.height(16.dp))
-            Text("WeChat-Duo", color = Color.White, fontSize = 34.sp,
-                fontWeight = FontWeight.Bold, letterSpacing = (-.5).sp)
             Spacer(Modifier.height(4.dp))
             Text("让微信底栏，像玻璃一样呼吸", color = Color.White.copy(alpha = .94f),
                 fontSize = 17.sp, fontWeight = FontWeight.Medium)
@@ -406,7 +424,7 @@ private fun GuideCard() {
             SoftDividerInset()
             GuideRow("聊天悬浮输入栏", "微信 → 我 → 设置 → 聊天", "在「可按住 转文字」下方开启，同时启用顶栏磨砂与渐变过渡。")
             SoftDividerInset()
-            GuideRow("主题色", "微信 → 底栏图标和文字颜色", "WeChat-Duo 默认使用微信绿，可在微信的底栏图标和文字颜色里换色。")
+            GuideRow("主题色", "微信 → 底栏图标和文字颜色", "WeChatDuo 默认使用微信绿，可在微信的底栏图标和文字颜色里换色。")
         }
     }
 }

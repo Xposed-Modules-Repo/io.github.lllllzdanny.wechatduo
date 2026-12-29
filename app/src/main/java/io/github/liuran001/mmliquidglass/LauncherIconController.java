@@ -32,7 +32,7 @@ final class LauncherIconController {
                             : PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                     PackageManager.DONT_KILL_APP);
         } catch (Throwable e) {
-            android.util.Log.e("WeChat-Duo", "launcher icon update failed", e);
+            android.util.Log.e("WeChatDuo", "launcher icon update failed", e);
         }
     }
 

@@ -22,7 +22,7 @@ import java.util.concurrent.Executor;
 public class SettingsActivity extends Activity {
     int ACCENT = 0xff07c160, INK = 0xff16211a, MUTED = 0xff6d7b72, BG = 0xfff6f8f6;
     private boolean dark;
-    static final String PROJECT = "WeChat-Duo";
+    static final String PROJECT = "WeChatDuo";
     static final String URL = "https://github.com/llllLzDanny/" + PROJECT;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Executor IO = Executors.newSingleThreadExecutor();
@@ -177,7 +177,7 @@ public class SettingsActivity extends Activity {
 
     void buildPage() {
         LinearLayout nav = horizontal();
-        TextView brand = text("WeChat-Duo", 19, INK, true);
+        TextView brand = text("WeChatDuo", 19, INK, true);
         nav.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
         TextView about = action("关于项目  ›");
         about.setOnClickListener(v -> startActivity(new Intent(this, AboutActivity.class)));
@@ -213,7 +213,7 @@ public class SettingsActivity extends Activity {
         }, -1, -1);
         LinearLayout copy = column();
         copy.setPadding(dp(21),dp(24),dp(18),dp(23));
-        add(copy, text("WeChat-Duo", 25, Color.WHITE, true), 0);
+        add(copy, text("WeChatDuo", 25, Color.WHITE, true), 0);
         status = text("", 13, Color.WHITE, false);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         add(copy, status, 10);
@@ -262,7 +262,7 @@ public class SettingsActivity extends Activity {
         iconRow.setPadding(0, dp(10), 0, 0);
         LinearLayout iconCopy = column();
         add(iconCopy, text("隐藏桌面图标", 16, INK, true), 0);
-        add(iconCopy, text("默认关闭。隐藏后仍可从 LSPosed 的模块页打开 WeChat-Duo。", 13, MUTED, false), 4);
+        add(iconCopy, text("默认关闭。隐藏后仍可从 LSPosed 的模块页打开 WeChatDuo。", 13, MUTED, false), 4);
         iconRow.addView(iconCopy, new LinearLayout.LayoutParams(0, -2, 1));
         iconSwitch = new Switch(this);
         iconSwitch.setChecked(LauncherIconController.isHidden(this));
@@ -327,7 +327,7 @@ public class SettingsActivity extends Activity {
         });
         dialog.button("关闭", false, null);
         dialog.button("复制", true, () -> {
-            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("WeChat-Duo", report));
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("WeChatDuo", report));
             Toast.makeText(this, "适配信息已复制", Toast.LENGTH_SHORT).show();
         });
         dialog.show();

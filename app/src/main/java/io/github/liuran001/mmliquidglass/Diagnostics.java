@@ -50,7 +50,7 @@ final class Diagnostics {
     }
 
     static String environment(Context context) {
-        return "WeChat-Duo " + version(context, context.getPackageName()) + "\n" + Build.MANUFACTURER
+        return "WeChatDuo " + version(context, context.getPackageName()) + "\n" + Build.MANUFACTURER
                 + " " + Build.MODEL + " · Android " + Build.VERSION.RELEASE + " / API " + Build.VERSION.SDK_INT
                 + "\n" + Build.DISPLAY;
     }

@@ -76,7 +76,7 @@ final class ReleaseCheck {
         connection.setReadTimeout(8000);
         connection.setUseCaches(false);
         connection.setRequestProperty("Accept", "application/vnd.github+json");
-        connection.setRequestProperty("User-Agent", "WeChat-Duo-Android");
+        connection.setRequestProperty("User-Agent", "WeChatDuo-Android");
         try {
             int status = connection.getResponseCode();
             if (status == 404) return "未找到公开正式版。若仓库为私有，请登录 GitHub 后查看。";

@@ -12,7 +12,7 @@ import java.lang.reflect.Executable;
 
 /* JADX INFO: loaded from: classes.dex */
 public class LiquidGlassModule extends XposedModule {
-    static final String TAG = "WeChat-Duo";
+    static final String TAG = "WeChatDuo";
     private static volatile HostApp sApp;
     private static volatile int sResumeHits;
     private static boolean chatGapLogged;
