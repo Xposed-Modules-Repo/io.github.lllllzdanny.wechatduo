@@ -53,12 +53,12 @@ internal class KyantLens(dp: Float, private val kind: Int, radius: Float) {
                     val l = v * abs(v)
                     colorControls(brightness = .1f + l * (if (l > 0) .4f else .3f),
                         contrast = 1f - l.coerceAtLeast(0f), saturation = 1.5f)
-                    blur((8f + l * (if (l > 0) 8f else 6f)) * density)
+                    blur(GlassMaterial.kyantBlurDp(kind, lum) * density)
                     lens(24f * density, size.minDimension / 2f, depthEffect = true)
                 } else {
                     vibrancy()
                     val bar = kind == KyantGlassRenderer.BAR
-                    blur((if (bar) 8f else 2f) * density)
+                    blur(GlassMaterial.kyantBlurDp(kind, lum) * density)
                     // Scale AGSL edge refraction height & amount proportionally
                     // to each button's actual dimensions so small circular
                     // buttons don't over-refract or sample out-of-bounds edges.

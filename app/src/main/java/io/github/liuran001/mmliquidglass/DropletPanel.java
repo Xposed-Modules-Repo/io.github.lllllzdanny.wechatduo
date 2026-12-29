@@ -30,7 +30,8 @@ final class DropletPanel extends View {
     private static final float WECHAT_ABERRATION = 0.55f;
     static final int WECHAT_ACCENT = -16268960;
     private int mAccentCache;
-    private final RenderEffect mBackdropEffect;
+    private RenderEffect mBackdropEffect;
+    private int mLastClarity = -1;
     private final RenderNode mBackdropNode;
     private final Path mClip;
     private final float mDensity;
@@ -207,6 +208,12 @@ final class DropletPanel extends View {
         int height = getHeight();
         if (width <= 0 || height <= 0) {
             return;
+        }
+        int clarity = GlassConfig.barClarity;
+        if (clarity != this.mLastClarity) {
+            this.mLastClarity = clarity;
+            this.mBackdropEffect = GlassMaterial.barFrost(this.mDensity);
+            this.mPillSurface.setColor(GlassMaterial.surfaceColor(this.mNight));
         }
         float fMin = Math.min(width, height) * 0.5f;
         float fMax = Math.max(0.0f, Math.min(ABERRATION, this.mProgress));

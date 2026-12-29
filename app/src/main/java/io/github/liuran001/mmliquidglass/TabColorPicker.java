@@ -105,14 +105,14 @@ final class TabColorPicker {
         }
         for (int i = 0; i < sliders.length; i++) {
             line = line(panel);
+            LinearLayout.LayoutParams lineLp = (LinearLayout.LayoutParams) line.getLayoutParams();
+            lineLp.topMargin = dp(10);
+            line.setLayoutParams(lineLp);
             TextView label = dialog.label(new String[]{"红", "绿", "蓝"}[i], 14, dialog.muted);
+            label.setMinWidth(dp(24));
             line.addView(label);
-            SeekBar slider = sliders[i] = new SeekBar(context);
-            slider.setMax(255);
-            ColorStateList tint = ColorStateList.valueOf(new int[]{0xffed5262, 0xff12b981, 0xff3184ff}[i]);
-            slider.setThumbTintList(tint);
-            slider.setProgressTintList(tint);
-            slider.setProgressBackgroundTintList(ColorStateList.valueOf(dialog.dark ? 0xff415470 : 0xffdae7fb));
+            int fillColor = new int[]{0xffed5262, 0xff12b981, 0xff3184ff}[i];
+            SeekBar slider = sliders[i] = dialog.miuixSlider(255, 0, fillColor);
             slider.setContentDescription(label.getText());
             slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override public void onStartTrackingTouch(SeekBar bar) {}
@@ -122,7 +122,9 @@ final class TabColorPicker {
                             sliders[1].getProgress(), sliders[2].getProgress()));
                 }
             });
-            line.addView(slider, new LinearLayout.LayoutParams(0, dp(48), 1));
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, dp(26), 1);
+            slp.setMarginStart(dp(8));
+            line.addView(slider, slp);
         }
         dialog.button("跟随应用", false, () -> save(row, TabTint.ORIGINAL, refresh));
         dialog.button("取消", false, null);

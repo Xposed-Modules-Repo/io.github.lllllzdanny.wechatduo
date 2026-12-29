@@ -23,6 +23,55 @@ final class GlassMaterial {
         return 0.4f + (t * t * 3.8f);
     }
 
+    static float kyantBlurDp(int kind, float lum) {
+        float t = 1.0f - (Math.max(0, Math.min(100, GlassConfig.barClarity)) / 100.0f);
+        if (kind == KyantGlassRenderer.PANEL) {
+            float v = Math.max(-1f, Math.min(1f, lum * 2f - 1f));
+            float l = v * Math.abs(v);
+            float base = 8f + l * (l > 0 ? 8f : 6f);
+            return Math.max(0.8f, base * (0.25f + t * 1.15f));
+        }
+        if (kind == KyantGlassRenderer.BAR) {
+            return 0.5f + (t * t * 9.5f);
+        }
+        return 0.35f + (t * t * 3.5f);
+    }
+
+    static int kyantFillColor(int kind, boolean night, float lum) {
+        float t = 1.0f - (Math.max(0, Math.min(100, GlassConfig.barClarity)) / 100.0f);
+        if (kind == KyantGlassRenderer.BAR) {
+            int alpha = night
+                    ? Math.round(0x14 + t * (0x88 - 0x14))
+                    : Math.round(0x14 + t * (0x8c - 0x14));
+            return (alpha << 24) | (night ? 0x121212 : 0xfafafa);
+        }
+        if (kind == KyantGlassRenderer.PANEL) {
+            int alpha = Math.round(0x12 + t * (0x68 - 0x12));
+            return (alpha << 24) | (lum > 0.5f ? 0xffffff : 0x121212);
+        }
+        int alpha = night
+                ? Math.round(0x18 + t * (0x9a - 0x18))
+                : Math.round(0x16 + t * (0x92 - 0x16));
+        return (alpha << 24) | (night ? 0x121212 : 0xfafafa);
+    }
+
+    static float menuBlurDp() {
+        float t = 1.0f - (Math.max(0, Math.min(100, GlassConfig.barClarity)) / 100.0f);
+        return 0.6f + (t * t * 5.0f);
+    }
+
+    static int[] menuColors(boolean dark) {
+        float t = 1.0f - (Math.max(0, Math.min(100, GlassConfig.barClarity)) / 100.0f);
+        if (dark) {
+            int top = Math.round(0x28 + t * (0xb4 - 0x28));
+            int bottom = Math.round(0x20 + t * (0xa0 - 0x20));
+            return new int[]{(top << 24) | 0x24262b, (bottom << 24) | 0x181a1f};
+        }
+        int top = Math.round(0x22 + t * (0xa8 - 0x22));
+        int bottom = Math.round(0x18 + t * (0x94 - 0x18));
+        return new int[]{(top << 24) | 0xffffff, (bottom << 24) | 0xf2f5fa};
+    }
+
     static int surfaceColor(boolean z) {
         float t = 1.0f - (Math.max(0, Math.min(100, GlassConfig.barClarity)) / 100.0f);
         int alpha = z

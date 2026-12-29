@@ -107,16 +107,16 @@ final class WeChatSettings implements ViewTreeObserver.OnGlobalLayoutListener, V
     }
 
     private static void enableColor(LinearLayout group, boolean enabled) {
-        for (int i = 1; i < group.getChildCount(); i++) {
-            View child = group.getChildAt(i);
-            if (!(child instanceof ViewGroup)) continue;
-            ViewGroup row = (ViewGroup) child;
-            if (row.getChildCount() < 2) continue;
-            row.setEnabled(enabled);
-            row.getChildAt(0).setAlpha(enabled ? 1f : 0.38f);
-            row.getChildAt(1).setAlpha(enabled ? 1f : 0.38f);
-            row.getChildAt(1).setEnabled(enabled);
-        }
+        int last = group.getChildCount() - 1;
+        if (last < 1) return;
+        View child = group.getChildAt(last);
+        if (!(child instanceof ViewGroup)) return;
+        ViewGroup row = (ViewGroup) child;
+        if (row.getChildCount() < 2) return;
+        row.setEnabled(enabled);
+        row.getChildAt(0).setAlpha(enabled ? 1f : 0.38f);
+        row.getChildAt(1).setAlpha(enabled ? 1f : 0.38f);
+        row.getChildAt(1).setEnabled(enabled);
     }
 
     private static void add(LinearLayout group, TextView source, View sample, String label, String key,

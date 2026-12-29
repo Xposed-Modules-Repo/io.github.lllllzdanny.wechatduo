@@ -445,10 +445,10 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
             setCornerRadius(radius);
             setOrientation(Orientation.TL_BR);
             if (dark) {
-                setColors(frosted ? new int[]{0x9624262b, 0x82181a1f}
+                setColors(frosted ? GlassMaterial.menuColors(true)
                         : new int[]{0xff38393e, 0xff242529});
             } else {
-                setColors(frosted ? new int[]{0x88ffffff, 0x72f2f5fa}
+                setColors(frosted ? GlassMaterial.menuColors(false)
                         : new int[]{0xfff7f8fa, 0xffeceff4});
             }
             setStroke(Math.max(1, Math.round(.85f * dp)), dark ? 0x4affffff : 0x2a000000);
@@ -490,7 +490,7 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
             } finally {
                 frost.node.endRecording();
             }
-            frost.node.setRenderEffect(GlassMaterial.frost(3.5f * dp));
+            frost.node.setRenderEffect(GlassMaterial.frost(dp, GlassMaterial.menuBlurDp()));
             // Keep the frosted backdrop synced with live window changes while open.
             ViewTreeObserver vto = host.getViewTreeObserver();
             ViewTreeObserver.OnPreDrawListener sync = () -> {

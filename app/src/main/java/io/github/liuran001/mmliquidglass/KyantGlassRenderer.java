@@ -102,9 +102,7 @@ final class KyantGlassRenderer {
             if (surface == null) canvas.clipPath(outline);
             int color;
             if (surface == null) color = night ? 0xd5303034 : 0xc8fafafa;
-            else if (kind == BAR) color = night ? 0x66121212 : 0x66fafafa;
-            else if (kind == PANEL) color = luminance > .5f ? 0x35ffffff : 0x38121212;
-            else color = night ? 0x85121212 : 0x70fafafa;
+            else color = GlassMaterial.kyantFillColor(kind, night, luminance);
             fill.setColor(color);
             canvas.drawRect(0, 0, w, h, fill);
             if (glow > .001f && light != null) {
@@ -155,6 +153,7 @@ final class KyantGlassRenderer {
         final int kind;
         Shader highlight;
         float lastLum = -1f;
+        int lastClarity = -1;
         Surface(float dp, int kind, float radius) {
             this.kind = kind;
             this.radius = radius;
@@ -163,11 +162,13 @@ final class KyantGlassRenderer {
 
         void draw(Canvas canvas, RenderNode source, int pad, RectF rect, float lum) {
             int w = (int) Math.ceil(rect.width()), h = (int) Math.ceil(rect.height());
-            if (layer.getWidth() != w || layer.getHeight() != h ||
+            int clarity = GlassConfig.barClarity;
+            if (layer.getWidth() != w || layer.getHeight() != h || lastClarity != clarity ||
                     (kind == PANEL && Math.abs(lastLum - lum) > .02f)) {
                 layer.setPosition(0, 0, w, h);
                 highlight = lens.configure(canvas, layer, w, h, lum);
                 lastLum = lum;
+                lastClarity = clarity;
             }
             RecordingCanvas rc = layer.beginRecording(w,h);
             try {

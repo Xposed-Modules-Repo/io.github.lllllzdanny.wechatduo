@@ -173,9 +173,11 @@ public class LiquidGlassModule extends XposedModule {
 
     /* JADX INFO: Access modifiers changed from: private */
     public static void updateAppearance(SharedPreferences sharedPreferences) {
-        int previous = GlassConfig.tabColor;
-        GlassConfig.setDefaultBlack(sharedPreferences.getBoolean(GlassConfig.BLACK_TABS, false));
-        if (GlassConfig.tabColor != previous) {
+        boolean prevChat = GlassConfig.floatingChat;
+        if (GlassConfig.applyRemote(sharedPreferences)) {
+            if (prevChat && !GlassConfig.floatingChat) {
+                WeChatComposer.stopWatching();
+            }
             LiquidGlassInstaller.invalidateAppearance();
         }
     }

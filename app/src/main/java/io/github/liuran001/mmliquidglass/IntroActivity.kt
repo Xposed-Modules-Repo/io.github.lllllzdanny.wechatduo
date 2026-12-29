@@ -1,5 +1,6 @@
 package io.github.liuran001.mmliquidglass
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -9,6 +10,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,6 +66,8 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Slider
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -177,10 +182,72 @@ object DuoFrameworkState {
     }
 }
 
+/** Two-way settings store synced to WeChat via LSPosed RemotePreferences. */
+object DuoSettingsStore {
+    private const val LOCAL_PREFS = "appearance_local"
+    private var loaded = false
+    var floatingTabs by mutableStateOf(true)
+    var floatingChat by mutableStateOf(true)
+    var barClarity by mutableStateOf(60)
+    var tabColor by mutableStateOf(TabTint.ORIGINAL)
+
+    fun load(context: Context) {
+        if (loaded) return
+        loaded = true
+        val p = context.getSharedPreferences(LOCAL_PREFS, Context.MODE_PRIVATE)
+        floatingTabs = p.getBoolean(GlassConfig.FLOATING_TABS, true)
+        floatingChat = p.getBoolean(GlassConfig.FLOATING_CHAT, true)
+        barClarity = p.getInt(GlassConfig.BAR_CLARITY, 60).coerceIn(0, 100)
+        tabColor = p.getInt(GlassConfig.TAB_COLOR, TabTint.ORIGINAL)
+    }
+
+    fun updateFloatingTabs(context: Context, value: Boolean) {
+        floatingTabs = value
+        persist(context)
+    }
+
+    fun updateFloatingChat(context: Context, value: Boolean) {
+        floatingChat = value
+        persist(context)
+    }
+
+    fun updateBarClarity(context: Context, value: Int) {
+        barClarity = value.coerceIn(0, 100)
+        persist(context)
+    }
+
+    fun updateTabColor(context: Context, color: Int) {
+        tabColor = color
+        persist(context)
+    }
+
+    private fun persist(context: Context) {
+        val rev = System.currentTimeMillis()
+        context.getSharedPreferences(LOCAL_PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(GlassConfig.FLOATING_TABS, floatingTabs)
+            .putBoolean(GlassConfig.FLOATING_CHAT, floatingChat)
+            .putInt(GlassConfig.BAR_CLARITY, barClarity)
+            .putInt(GlassConfig.TAB_COLOR, tabColor)
+            .putLong(GlassConfig.REMOTE_REV, rev)
+            .apply()
+        val service = DuoFrameworkState.boundService ?: return
+        runCatching {
+            service.getRemotePreferences(GlassConfig.MODULE_PREFS).edit()
+                .putBoolean(GlassConfig.FLOATING_TABS, floatingTabs)
+                .putBoolean(GlassConfig.FLOATING_CHAT, floatingChat)
+                .putInt(GlassConfig.BAR_CLARITY, barClarity)
+                .putInt(GlassConfig.TAB_COLOR, tabColor)
+                .putLong(GlassConfig.REMOTE_REV, rev)
+                .apply()
+        }
+    }
+}
+
 class IntroActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         LauncherIconController.apply(this)
+        DuoSettingsStore.load(this)
         DuoFrameworkState.observe()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = android.graphics.Color.TRANSPARENT
@@ -245,6 +312,8 @@ private fun IntroScreen() {
             item { HeroCard() }
             item { SectionTitle("当前状态") }
             item { StatusCard() }
+            item { SectionTitle("液态玻璃设置") }
+            item { SettingsCard() }
             item { SectionTitle("使用指南") }
             item { GuideCard() }
             item { ActionCard() }
@@ -413,6 +482,184 @@ private fun StatusCard() {
             }
         }
     }
+}
+
+@Composable
+private fun SettingsCard() {
+    val context = LocalContext.current
+    val colors = MiuixTheme.colorScheme
+    val dark = isSystemInDarkTheme()
+    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(HostSettings.TABS, color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    Text("开启首页底部悬浮液态玻璃导航栏", color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = DuoSettingsStore.floatingTabs,
+                    onCheckedChange = { DuoSettingsStore.updateFloatingTabs(context, it) },
+                )
+            }
+            SoftDividerInset()
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(HostSettings.CHAT, color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    Text("开启聊天页悬浮输入框、顶部按钮与渐变磨砂", color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = DuoSettingsStore.floatingChat,
+                    onCheckedChange = { DuoSettingsStore.updateFloatingChat(context, it) },
+                )
+            }
+            SoftDividerInset()
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(HostSettings.CLARITY, color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.secondary)
+                            .clickable { DuoSettingsStore.updateBarClarity(context, 60) }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text("${DuoSettingsStore.barClarity}% · 默认60%", color = colors.primary, fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Slider(
+                    value = DuoSettingsStore.barClarity / 100f,
+                    onValueChange = { DuoSettingsStore.updateBarClarity(context, kotlin.math.round(it * 100f).toInt()) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text("作用于首页底栏、聊天页悬浮按钮、输入框及弹窗液态玻璃背景。",
+                    color = colors.onSurfaceVariantSummary, fontSize = 12.sp, lineHeight = 17.sp)
+            }
+            SoftDividerInset()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(enabled = DuoSettingsStore.floatingTabs) {
+                        openAppColorPicker(context, dark)
+                    }
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        HostSettings.COLOR,
+                        color = if (DuoSettingsStore.floatingTabs) colors.onSurface else colors.onSurface.copy(alpha = .4f),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        TabTint.label(DuoSettingsStore.tabColor),
+                        color = colors.onSurfaceVariantSummary,
+                        fontSize = 12.sp,
+                    )
+                }
+                if (DuoSettingsStore.tabColor != TabTint.ORIGINAL) {
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(Color(DuoSettingsStore.tabColor))
+                            .border(1.dp, colors.outline, CircleShape),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text("›", color = colors.onSurfaceVariantSummary, fontSize = 18.sp)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "在微信「设置 → 界面与显示 / 聊天」或此处均可设置，修改后实时同步。",
+                color = colors.onSurfaceVariantSummary,
+                fontSize = 12.sp,
+            )
+        }
+    }
+}
+
+private fun openAppColorPicker(context: Context, dark: Boolean) {
+    val palette = intArrayOf(
+        0xff000000.toInt(), 0xff566579.toInt(), 0xffffffff.toInt(), 0xff07c160.toInt(), 0xff009688.toInt(),
+        0xff1677ff.toInt(), 0xff7653cf.toInt(), 0xffe34784.toInt(), 0xffe44d37.toInt(), 0xffef9622.toInt(),
+    )
+    val dialog = GlassDialog(context, dark, HostSettings.COLOR)
+    val panel = dialog.panel
+    var selected = if (DuoSettingsStore.tabColor == TabTint.ORIGINAL) TabTint.BLACK else DuoSettingsStore.tabColor
+    val density = context.resources.displayMetrics.density
+    fun dp(n: Int) = kotlin.math.round(n * density).toInt()
+
+    val swatchFrames = ArrayList<android.widget.FrameLayout>()
+    var rowLayout: android.widget.LinearLayout? = null
+    for (i in palette.indices) {
+        if (i % 5 == 0) {
+            rowLayout = android.widget.LinearLayout(context).apply {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            panel.addView(rowLayout, -1, -2)
+        }
+        val color = palette[i]
+        val frame = android.widget.FrameLayout(context)
+        val circle = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setSize(dp(32), dp(32))
+            setColor(color)
+            setStroke(dp(1), 0x38808080)
+        }
+        val dot = android.view.View(context).apply { background = circle }
+        frame.addView(dot, android.widget.FrameLayout.LayoutParams(dp(32), dp(32), android.view.Gravity.CENTER))
+        swatchFrames.add(frame)
+        rowLayout?.addView(frame, android.widget.LinearLayout.LayoutParams(0, dp(48), 1f))
+    }
+
+    fun refreshSelection() {
+        for (i in palette.indices) {
+            val isSel = palette[i] == selected
+            if (isSel) {
+                val ring = dialog.round(android.graphics.Color.TRANSPARENT, 22).apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setSize(dp(41), dp(41))
+                    setStroke(dp(2), dialog.accent)
+                }
+                swatchFrames[i].foregroundGravity = android.view.Gravity.CENTER
+                swatchFrames[i].foreground = ring
+            } else {
+                swatchFrames[i].foreground = null
+            }
+        }
+    }
+    for (i in palette.indices) {
+        swatchFrames[i].setOnClickListener {
+            selected = palette[i]
+            refreshSelection()
+        }
+    }
+    refreshSelection()
+
+    dialog.button("跟随应用", false) { DuoSettingsStore.updateTabColor(context, TabTint.ORIGINAL) }
+    dialog.button("取消", false, null)
+    dialog.button("确定", true) { DuoSettingsStore.updateTabColor(context, selected) }
+    dialog.show()
 }
 
 @Composable
