@@ -1,6 +1,7 @@
 package io.github.liuran001.mmliquidglass;
 
 import android.graphics.*;
+import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.Animation;
@@ -49,12 +50,71 @@ final class ScrollEdge {
         @Override public void setAlpha(int alpha) {}
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     };
+    private static final float[] BLUR_RADII_DP = {2.5f, 5.5f, 11f, 20f, 30f};
+    private static final float BLUR_POWER = 0.58f;
+    private static final float VEIL_POWER = 0.72f;
+
+    // Continuous C2 smootherstep mask per octave blur level + triangular IGN dither
+    // to eliminate horizontal step seams and 8-bit alpha banding.
+    private static final String MASK_AGSL =
+            "uniform float uTop;\n" +
+            "uniform float uBottom;\n" +
+            "uniform float uLevel;\n" +
+            "uniform float uLevelCount;\n" +
+            "uniform float uPower;\n" +
+            "float ign(float2 p) {\n" +
+            "    return fract(52.9829189 * fract(dot(p, float2(0.06711056, 0.00583715))));\n" +
+            "}\n" +
+            "half4 main(float2 fragCoord) {\n" +
+            "    float span = max(uBottom - uTop, 1.0);\n" +
+            "    float t = clamp((uBottom - fragCoord.y) / span, 0.0, 1.0);\n" +
+            "    float s = t * t * (3.0 - 2.0 * t);\n" +
+            "    float p = pow(max(s, 0.0), uPower);\n" +
+            "    float u = p * uLevelCount;\n" +
+            "    float rawA = clamp(u - uLevel, 0.0, 1.0);\n" +
+            "    float a = rawA * rawA * rawA * (rawA * (rawA * 6.0 - 15.0) + 10.0);\n" +
+            "    if (a > 0.0 && a < 1.0) {\n" +
+            "        float n = ign(fragCoord) + ign(fragCoord + float2(17.0, 31.0)) - 1.0;\n" +
+            "        a = clamp(a + n / 255.0, 0.0, 1.0);\n" +
+            "    }\n" +
+            "    return half4(half(a));\n" +
+            "}\n";
+
+    // Silky, fine-grained frosted glass veil with quintic smootherstep falloff,
+    // subtle etched-glass micro-grain, and anti-banding triangular dithering.
+    private static final String VEIL_AGSL =
+            "uniform float uTop;\n" +
+            "uniform float uBottom;\n" +
+            "uniform float uMaxAlpha;\n" +
+            "uniform float uPower;\n" +
+            "uniform float uDark;\n" +
+            "float ign(float2 p) {\n" +
+            "    return fract(52.9829189 * fract(dot(p, float2(0.06711056, 0.00583715))));\n" +
+            "}\n" +
+            "half4 main(float2 fragCoord) {\n" +
+            "    float span = max(uBottom - uTop, 1.0);\n" +
+            "    float t = clamp((uBottom - fragCoord.y) / span, 0.0, 1.0);\n" +
+            "    float s = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);\n" +
+            "    float shaped = pow(max(s, 0.0), uPower);\n" +
+            "    float alpha = uMaxAlpha * shaped;\n" +
+            "    float3 baseRgb = mix(float3(0.937, 0.939, 0.941), float3(0.071, 0.073, 0.077), uDark);\n" +
+            "    float grain = ign(fragCoord) + ign(fragCoord + float2(37.0, 19.0)) - 1.0;\n" +
+            "    float grainAmp = mix(0.0075, 0.0085, uDark) * shaped;\n" +
+            "    float3 rgb = clamp(baseRgb + float3(grain * grainAmp), 0.0, 1.0);\n" +
+            "    if (alpha > 0.0 && alpha < 1.0) {\n" +
+            "        alpha = clamp(alpha + grain * (0.75 / 255.0), 0.0, 1.0);\n" +
+            "    }\n" +
+            "    return half4(half3(rgb * alpha), half(alpha));\n" +
+            "}\n";
+
     private final ViewGroup messages;
     private final int[] origin = new int[2], pos = new int[2];
     private final RenderNode raw = new RenderNode("chat top strip");
-    private final RenderNode[] blur = new RenderNode[3];
-    private final Paint fadeMask = new Paint(), fadeVeil = new Paint(), headerVeil = new Paint();
-    private final Shader[] progressiveRamps = new Shader[3];
+    private final RenderNode[] blur = new RenderNode[BLUR_RADII_DP.length];
+    private final Paint fadeMask = new Paint(Paint.DITHER_FLAG), fadeVeil = new Paint(Paint.DITHER_FLAG), headerVeil = new Paint(Paint.DITHER_FLAG);
+    private final Shader[] progressiveRamps = new Shader[BLUR_RADII_DP.length];
+    private final RuntimeShader[] maskShaders = Build.VERSION.SDK_INT >= 33 ? new RuntimeShader[BLUR_RADII_DP.length] : null;
+    private final RuntimeShader veilShader = Build.VERSION.SDK_INT >= 33 ? createShader(VEIL_AGSL) : null;
     private Shader fadeRamp;
     private final android.graphics.drawable.Drawable fade = new android.graphics.drawable.Drawable() {
         @Override public void draw(Canvas canvas) {
@@ -116,12 +176,33 @@ final class ScrollEdge {
         below = ChatFrost.bandPx(belowDp, dp, pad);
         fadeMask.setBlendMode(BlendMode.DST_IN);
 
-        float[] radii = {4f, 9f, 16f};
         for (int i = 0; i < blur.length; i++) {
-            float radius = radii[i] * dp;
+            float radius = BLUR_RADII_DP[i] * dp;
             blur[i] = new RenderNode("chat edge " + i);
             blur[i].setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP));
+            if (maskShaders != null) {
+                maskShaders[i] = createShader(MASK_AGSL);
+            }
         }
+    }
+
+    @android.annotation.TargetApi(33)
+    private static RuntimeShader createShader(String agsl) {
+        try {
+            return new RuntimeShader(agsl);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private float blurLevelAt(float y) {
+        float topY = pad - statusHeight;
+        float bottomY = pad + height;
+        float span = Math.max(1f, bottomY - topY);
+        float t = Math.max(0f, Math.min(1f, (bottomY - y) / span));
+        float s = t * t * (3f - 2f * t);
+        float p = (float) Math.pow(s, BLUR_POWER);
+        return p * blur.length;
     }
 
     /**
@@ -143,7 +224,15 @@ final class ScrollEdge {
     }
 
     private void paintProgressive(Canvas c, float left, float top, float right, float bottom) {
-        for (int i = 0; i < blur.length; i++) {
+        float uMin = blurLevelAt(bottom);
+        float uMax = blurLevelAt(top);
+        int baseOpaque = Math.min(blur.length - 1, (int) Math.floor(uMin) - 1);
+        if (baseOpaque >= 0) {
+            c.drawRenderNode(blur[baseOpaque]);
+        }
+        int start = Math.max(0, baseOpaque + 1);
+        for (int i = start; i < blur.length; i++) {
+            if (uMax <= i) break;
             Shader ramp = progressiveRamps[i];
             if (ramp == null) continue;
             int layer = c.saveLayer(left, top, right, bottom, null);
@@ -380,32 +469,39 @@ final class ScrollEdge {
                 float top = pad - statusHeight;
                 float bottom = pad + height;
                 float span = Math.max(1f, bottom - top);
-                // Three overlapping progressive blur bands (2.5dp -> 6dp -> 11dp)
-                // that fade smoothly to 0 at y=height (bottom of toolbar), so
-                // blur grows gradually from the bottom of the title upward
-                // with zero frost below the buttons and zero cut line.
-                float[] endFractions = {1.0f, 0.82f, 0.60f};
-                int steps = 12;
-                for (int b = 0; b < blur.length; b++) {
-                    float[] stops = new float[steps];
-                    int[] colors = new int[steps];
-                    float endF = endFractions[b];
-                    for (int i = 0; i < steps; i++) {
-                        float pos = i / (float) (steps - 1);
-                        stops[i] = pos;
-                        float t = Math.min(1f, pos / endF);
-                        float alpha = pos >= endF ? 0f : 0.5f * (1f + (float) Math.cos(Math.PI * t));
-                        colors[i] = (Math.round(alpha * 255f) << 24) | 0x00ffffff;
+                // 5-octave progressive blur pyramid (2.5 -> 5.5 -> 11 -> 20 -> 30 dp)
+                // with exact sequential C2 smootherstep crossfades so adjacent
+                // octaves blend seamlessly with zero sharp-text bleed and zero bands.
+                if (maskShaders != null && maskShaders[0] != null) {
+                    updateMaskShaders(top, bottom);
+                    for (int b = 0; b < blur.length; b++) {
+                        progressiveRamps[b] = maskShaders[b];
                     }
-                    progressiveRamps[b] = new LinearGradient(0, top, 0, top + span,
-                            colors, stops, Shader.TileMode.CLAMP);
+                } else {
+                    int steps = 32;
+                    for (int b = 0; b < blur.length; b++) {
+                        float[] stops = new float[steps];
+                        int[] colors = new int[steps];
+                        for (int i = 0; i < steps; i++) {
+                            float pos = i / (float) (steps - 1);
+                            stops[i] = pos;
+                            float t = 1f - pos;
+                            float s = t * t * (3f - 2f * t);
+                            float p = (float) Math.pow(s, BLUR_POWER);
+                            float rawA = Math.max(0f, Math.min(1f, p * blur.length - b));
+                            float alpha = rawA * rawA * rawA * (rawA * (rawA * 6f - 15f) + 10f);
+                            colors[i] = (Math.round(alpha * 255f) << 24) | 0x00ffffff;
+                        }
+                        progressiveRamps[b] = new LinearGradient(0, top, 0, top + span,
+                                colors, stops, Shader.TileMode.CLAMP);
+                    }
                 }
                 fadeRamp = progressiveRamps[0];
             }
         }
         if (resize || lastDark != dark) {
             lastDark = dark;
-            int base = dark ? 0x111111 : 0xededed;
+            int base = dark ? 0x121214 : 0xefeff0;
             headerVeil.setShader(new LinearGradient(0, pad, 0, pad + height,
                     ChatFrost.argb(base, ChatFrost.HEADER_TINT_ALPHA),
                     ChatFrost.argb(base, ChatFrost.HEADER_TINT_ALPHA),
@@ -414,23 +510,55 @@ final class ScrollEdge {
                 float top = pad - statusHeight;
                 float bottom = pad + height;
                 float span = Math.max(1f, bottom - top);
-                int steps = 12;
-                float[] veilStops = new float[steps];
-                int[] colors = new int[steps];
-                for (int i = 0; i < steps; i++) {
-                    float pos = i / (float) (steps - 1);
-                    veilStops[i] = pos;
-                    float alpha = ChatFrost.HEADER_TINT_ALPHA * 0.5f * (1f + (float) Math.cos(Math.PI * pos));
-                    colors[i] = ChatFrost.argb(base, alpha);
+                float maxAlpha = dark ? ChatFrost.HEADER_TINT_ALPHA : 0.76f;
+                if (veilShader != null) {
+                    updateVeilShader(top, bottom, maxAlpha, dark);
+                    fadeVeil.setShader(veilShader);
+                } else {
+                    int steps = 32;
+                    float[] veilStops = new float[steps];
+                    int[] colors = new int[steps];
+                    for (int i = 0; i < steps; i++) {
+                        float pos = i / (float) (steps - 1);
+                        veilStops[i] = pos;
+                        float t = 1f - pos;
+                        float s = t * t * t * (t * (t * 6f - 15f) + 10f);
+                        float alpha = maxAlpha * (float) Math.pow(s, VEIL_POWER);
+                        colors[i] = ChatFrost.argb(base, alpha);
+                    }
+                    fadeVeil.setShader(new LinearGradient(0, top, 0, top + span,
+                            colors, veilStops, Shader.TileMode.CLAMP));
                 }
-                fadeVeil.setShader(new LinearGradient(0, top, 0, top + span,
-                        colors, veilStops, Shader.TileMode.CLAMP));
             }
         }
         dirty = false;
         fadeDirty = false;
         if (statusHost != null) this.status.invalidateSelf();
         if (below > 0 && statusHost != null) fade.invalidateSelf();
+    }
+
+    @android.annotation.TargetApi(33)
+    private void updateMaskShaders(float top, float bottom) {
+        if (maskShaders == null) return;
+        for (int b = 0; b < maskShaders.length; b++) {
+            RuntimeShader shader = maskShaders[b];
+            if (shader == null) continue;
+            shader.setFloatUniform("uTop", top);
+            shader.setFloatUniform("uBottom", bottom);
+            shader.setFloatUniform("uLevel", (float) b);
+            shader.setFloatUniform("uLevelCount", (float) blur.length);
+            shader.setFloatUniform("uPower", BLUR_POWER);
+        }
+    }
+
+    @android.annotation.TargetApi(33)
+    private void updateVeilShader(float top, float bottom, float maxAlpha, boolean dark) {
+        if (veilShader == null) return;
+        veilShader.setFloatUniform("uTop", top);
+        veilShader.setFloatUniform("uBottom", bottom);
+        veilShader.setFloatUniform("uMaxAlpha", maxAlpha);
+        veilShader.setFloatUniform("uPower", VEIL_POWER);
+        veilShader.setFloatUniform("uDark", dark ? 1f : 0f);
     }
 
     private boolean containsBar(View candidate) {

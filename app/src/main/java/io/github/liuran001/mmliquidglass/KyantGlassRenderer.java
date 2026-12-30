@@ -17,6 +17,8 @@ final class KyantGlassRenderer {
     private final Surface[] surfaces = new Surface[7];
     private Paint shadowLight;
     private Paint shadowDark;
+    private Paint contactLight;
+    private Paint contactDark;
     private Paint headerShadowMask;
     private final boolean inlineShadow;
     private boolean failed;
@@ -79,8 +81,14 @@ final class KyantGlassRenderer {
                 try {
                     if (inlineShadow && kind != PANEL) {
                         Paint sp = outerShadowPaint(night);
-                        if (kind == HEADER_BUTTON) drawHeaderShadow(canvas, outline, rect, sp);
-                        else canvas.drawPath(outline, sp);
+                        Paint cp = contactShadowPaint(night);
+                        if (kind == HEADER_BUTTON) {
+                            drawHeaderShadow(canvas, outline, rect, sp);
+                            drawHeaderShadow(canvas, outline, rect, cp);
+                        } else {
+                            canvas.drawPath(outline, sp);
+                            canvas.drawPath(outline, cp);
+                        }
                     }
                     Surface s = surfaces[slot];
                     if (s == null || s.kind != kind || ((kind == BAR || kind == PANEL) && s.radius != r)) {
@@ -141,6 +149,25 @@ final class KyantGlassRenderer {
         return shadowLight;
     }
 
+    private Paint contactShadowPaint(boolean night) {
+        if (night) {
+            if (contactDark == null) {
+                contactDark = new Paint(Paint.ANTI_ALIAS_FLAG);
+                contactDark.setStyle(Paint.Style.FILL);
+                contactDark.setColor(0x2E000000);
+                contactDark.setMaskFilter(new BlurMaskFilter(2.2f * dp, BlurMaskFilter.Blur.OUTER));
+            }
+            return contactDark;
+        }
+        if (contactLight == null) {
+            contactLight = new Paint(Paint.ANTI_ALIAS_FLAG);
+            contactLight.setStyle(Paint.Style.FILL);
+            contactLight.setColor(0x1E000000);
+            contactLight.setMaskFilter(new BlurMaskFilter(2.2f * dp, BlurMaskFilter.Blur.OUTER));
+        }
+        return contactLight;
+    }
+
     // Fade in only the outside shadow below the button's top edge. The status
     // strip ends at toolbar y=0, even while the pressed glass moves upwards.
     @androidx.annotation.RequiresApi(31)
@@ -178,7 +205,9 @@ final class KyantGlassRenderer {
         Shader highlight;
         float lastLum = -1f;
         float lastGlow = -1f;
-        int lastClarity = -1;
+        float lastTouchX = -1f;
+        float lastTouchY = -1f;
+        int lastDiffusion = -1;
         boolean lastNight;
         Surface(float dp, int kind, float radius) {
             this.dp = dp;
@@ -196,12 +225,15 @@ final class KyantGlassRenderer {
         void draw(Canvas canvas, RenderNode source, int pad, RectF rect, float lum,
                   boolean night, float[] light, float glow, boolean useHardwareOutline) {
             int w = (int) Math.ceil(rect.width()), h = (int) Math.ceil(rect.height());
-            int clarity = GlassConfig.barClarity;
+            int diffusion = GlassConfig.glassDiffusion;
             if (uses3D && Build.VERSION.SDK_INT >= 33) {
-                if (layer.getWidth() != w || layer.getHeight() != h || lastClarity != clarity
-                        || lastNight != night || Math.abs(lastGlow - glow) > 0.001f) {
+                float tx = light != null ? (light[0] - rect.left) : w * 0.5f;
+                float ty = light != null ? (light[1] - rect.top) : h * 0.5f;
+                boolean touchMoved = glow > 0.001f && (Math.abs(lastTouchX - tx) > 0.5f || Math.abs(lastTouchY - ty) > 0.5f);
+                if (layer.getWidth() != w || layer.getHeight() != h || lastDiffusion != diffusion
+                        || lastNight != night || Math.abs(lastGlow - glow) > 0.001f || touchMoved) {
                     layer.setPosition(0, 0, w, h);
-                    float tint = 1.0f - (Math.max(0, Math.min(100, clarity)) / 100.0f);
+                    float diffusionNorm = GlassConfig.diffusion();
                     float blurDp = GlassMaterial.kyantBlurDp(kind, lum);
                     RenderEffect pre = GlassMaterial.frost(dp, blurDp);
                     float r = radius > 0f ? radius : Math.min(w, h) * 0.5f;
@@ -214,21 +246,21 @@ final class KyantGlassRenderer {
                     }
                     float bevel = Math.min((kind == BAR ? 9.5f : 9f) * dp, Math.min(w, h) * 0.42f);
                     float refract = (kind == BAR ? 9.5f : 9f) * dp;
-                    float tx = light != null ? (light[0] - rect.left) : w * 0.5f;
-                    float ty = light != null ? (light[1] - rect.top) : h * 0.5f;
                     layer.setRenderEffect(LiquidGlass3DShader.buildEffect(
                             shader3D, pre, 0f, 0f, w, h, r, bevel, refract,
-                            0.10f, dp, tint, night, tx, ty, glow));
-                    lastClarity = clarity;
+                            0.10f, dp, diffusionNorm, night, tx, ty, glow));
+                    lastDiffusion = diffusion;
                     lastNight = night;
                     lastGlow = glow;
+                    lastTouchX = tx;
+                    lastTouchY = ty;
                 }
-            } else if (layer.getWidth() != w || layer.getHeight() != h || lastClarity != clarity ||
+            } else if (layer.getWidth() != w || layer.getHeight() != h || lastDiffusion != diffusion ||
                     (kind == PANEL && Math.abs(lastLum - lum) > .02f)) {
                 layer.setPosition(0, 0, w, h);
                 highlight = lens.configure(canvas, layer, w, h, lum);
                 lastLum = lum;
-                lastClarity = clarity;
+                lastDiffusion = diffusion;
             }
             RecordingCanvas rc = layer.beginRecording(w,h);
             try {

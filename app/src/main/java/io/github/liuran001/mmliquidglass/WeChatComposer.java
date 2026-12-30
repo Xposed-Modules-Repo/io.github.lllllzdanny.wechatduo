@@ -24,6 +24,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.SystemClock;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -161,6 +163,8 @@ final class WeChatComposer extends Drawable {
     private int originalEditorPadEnd;
     private int originalEditorPadBottom;
     private boolean editorStateCaptured;
+    private TextWatcher editorTextWatcher;
+    private int lastEditorLineCount = -1;
 
     private final List<View> clearedPanelChildren = new ArrayList<>();
     private final List<Drawable> clearedPanelChildBgs = new ArrayList<>();
@@ -662,6 +666,41 @@ final class WeChatComposer extends Drawable {
             this.touchDelegate = new GlassButtonInteraction.MultiTouchDelegate(this.row, this.originalTouchDelegate);
             this.row.setTouchDelegate(this.touchDelegate);
         }
+        if (this.editor != null && this.editorTextWatcher == null) {
+            this.lastEditorLineCount = this.editor.getLineCount();
+            this.editorTextWatcher = new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                @Override public void afterTextChanged(Editable s) {
+                    onEditorTextChanged();
+                }
+            };
+            this.editor.addTextChangedListener(this.editorTextWatcher);
+        }
+    }
+
+    private void onEditorTextChanged() {
+        if (!this.styled || this.editor == null) return;
+        Runnable syncLines = () -> {
+            if (!this.styled || this.editor == null || !this.row.isAttachedToWindow()) return;
+            int lines = Math.max(1, this.editor.getLineCount());
+            if (lines != this.lastEditorLineCount) {
+                this.lastEditorLineCount = lines;
+                boolean multi = lines > 1;
+                int desiredGravity = (this.editor.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK)
+                        | (multi ? Gravity.TOP : Gravity.CENTER_VERTICAL);
+                if (this.editor.getGravity() != desiredGravity) {
+                    this.editor.setGravity(desiredGravity);
+                }
+                this.editor.requestLayout();
+                this.field.requestLayout();
+                this.row.requestLayout();
+                applyGeometry(false);
+                this.row.invalidate();
+            }
+        };
+        syncLines.run();
+        this.editor.post(syncLines);
     }
 
     private void detachInteractions() {
@@ -678,6 +717,11 @@ final class WeChatComposer extends Drawable {
             this.touchDelegate = null;
             this.originalTouchDelegate = null;
         }
+        if (this.editor != null && this.editorTextWatcher != null) {
+            this.editor.removeTextChangedListener(this.editorTextWatcher);
+            this.editorTextWatcher = null;
+        }
+        this.lastEditorLineCount = -1;
         this.toggleFx.reset();
         this.emojiFx.reset();
         this.addFx.reset();
@@ -1114,8 +1158,8 @@ final class WeChatComposer extends Drawable {
                 && ViewGeom.drawingPositionIn(activeCenter, this.row, this.origin)) {
             float natTop = this.origin[1] - activeCenter.getTranslationY();
             float natBot = natTop + activeCenter.getHeight();
-            pillTop = Math.min(pillTop, natTop - 2.0f * this.density);
-            pillBottom = Math.max(circleBottom, natBot + 2.0f * this.density);
+            pillTop = Math.min(pillTop, natTop - 3.0f * this.density);
+            pillBottom = Math.max(circleBottom, natBot + 3.0f * this.density);
         }
         this.pillRect.set(pillLeft - morph.leftPullDp() * density, pillTop,
                 Math.max(pillLeft + circleD, pillRight), pillBottom);
@@ -1270,7 +1314,10 @@ final class WeChatComposer extends Drawable {
 
             if (this.editor != null) {
                 int pStart = Math.round(8.0f * this.density);
-                int pVert = Math.round((multiline ? 8.0f : 5.0f) * this.density);
+                // Keep vertical padding constant across 1-line and multiline so
+                // EditText measures the full 2-line height immediately on wrap
+                // instead of expanding padding after layout and clipping line 2.
+                int pVert = Math.round(8.0f * this.density);
                 int desiredGravity = (this.editor.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK)
                         | (multiline ? Gravity.TOP : Gravity.CENTER_VERTICAL);
                 if (this.editor.getGravity() != desiredGravity) {

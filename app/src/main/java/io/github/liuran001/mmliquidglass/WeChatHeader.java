@@ -25,6 +25,11 @@ final class WeChatHeader extends Drawable implements View.OnAttachStateChangeLis
     private final float dp;
     private final Button[] keys;
     private final ArrayList<ViewGroup> clipped = new ArrayList<>();
+    private final int[] screenLoc = new int[2];
+    private final Spring topSlide = new Spring(1.0f, 340.0f, 0.5f, 0.0f);
+    private final float baseBarTy;
+    private int lastBarScreenY = Integer.MIN_VALUE;
+    private int lastBarWidth = -1;
     private View toolbarContainer;
     private float oldZ;
     private android.view.ViewOutlineProvider oldOutline;
@@ -144,6 +149,7 @@ final class WeChatHeader extends Drawable implements View.OnAttachStateChangeLis
         View badge = up == null ? null : up.findViewById(WeChatLayout.id(bar, "osp"));
         unread = badge instanceof TextView && badge.getParent() == up && arrow.getParent() == up ? badge : null;
         dp = bar.getResources().getDisplayMetrics().density;
+        baseBarTy = bar.getTranslationY();
         original = bar.getBackground();
         visibility = actions.getVisibility();
 
@@ -291,12 +297,21 @@ final class WeChatHeader extends Drawable implements View.OnAttachStateChangeLis
             active |= key.fx.step(dt);
             key.update();
         }
+        boolean sliding = false;
+        if (up != null && topSlide.isRunning()) {
+            sliding = topSlide.update(dt);
+            bar.setTranslationY(baseBarTy + topSlide.value());
+        }
         invalidateSelf();
-        if (active && bar.isShown() && bar.hasWindowFocus()) {
+        if (bar.isShown() && (sliding || (active && bar.hasWindowFocus()))) {
             schedule();
             return;
         }
         lastFrame = 0;
+        if (sliding) {
+            topSlide.snapTo(0.0f);
+            bar.setTranslationY(baseBarTy);
+        }
         if (active) {
             pressed = null;
             for (Button key : keys) {
@@ -317,11 +332,42 @@ final class WeChatHeader extends Drawable implements View.OnAttachStateChangeLis
                 styleContactsHeaders(bar.getRootView(), WeChatLayout.night(bar));
             }
             if (hidden) return true;
+        } else {
+            syncStatusBarSlide();
         }
         for (Button key : keys) key.layout();
 
         if (edge != null && edge.changed()) invalidateSelf();
         return true;
+    }
+
+    private void syncStatusBarSlide() {
+        int w = bar.getWidth();
+        if (!bar.isShown() || w <= 0 || bar.getHeight() <= 0) return;
+        bar.getLocationOnScreen(screenLoc);
+        int untranslatedY = Math.round(screenLoc[1] - (bar.getTranslationY() - baseBarTy));
+        if (lastBarScreenY == Integer.MIN_VALUE || lastBarWidth != w) {
+            lastBarScreenY = untranslatedY;
+            lastBarWidth = w;
+            if (topSlide.isRunning() || Math.abs(topSlide.value()) > 0.5f) {
+                topSlide.snapTo(0.0f);
+                bar.setTranslationY(baseBarTy);
+            }
+            return;
+        }
+        int deltaY = untranslatedY - lastBarScreenY;
+        if (deltaY != 0) {
+            lastBarScreenY = untranslatedY;
+            float minJump = 8.0f * dp;
+            float maxJump = 84.0f * dp;
+            if (deltaY >= minJump && deltaY <= maxJump) {
+                float offset = topSlide.value() - deltaY;
+                topSlide.snapTo(offset);
+                topSlide.animateTo(0.0f);
+                bar.setTranslationY(baseBarTy + offset);
+                schedule();
+            }
+        }
     }
 
     private static void styleContactsHeaders(View root, boolean dark) {
@@ -451,6 +497,8 @@ final class WeChatHeader extends Drawable implements View.OnAttachStateChangeLis
         bar.setTag(TAG, null);
         if (bar.getBackground() == this) bar.setBackground(original);
         for (Button key : keys) key.reset();
+        topSlide.snapTo(0.0f);
+        bar.setTranslationY(baseBarTy);
         if (edge != null) edge.detach();
         if (toolbarContainer != null) {
             toolbarContainer.setTranslationZ(oldZ);

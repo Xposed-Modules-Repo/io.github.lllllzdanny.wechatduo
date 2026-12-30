@@ -15,68 +15,69 @@ import android.os.Build;
 /* JADX INFO: loaded from: classes.dex */
 final class GlassMaterial {
     private static final float BLUR_DP = 8.0f;
-    /** Dynamic low-blur pass driven by GlassConfig.barClarity (0..100). */
-    private static final float SATURATION = 1.35f;
+    /** Dynamic blur & material diffusion driven by GlassConfig.glassDiffusion (0..100, default 50). */
+    private static final float REGULAR_FROST_DP = 5.0f;
+    private static final float SATURATION = 1.25f;
 
     static float barBlurDp() {
-        float t = 1.0f - (Math.max(0, Math.min(100, GlassConfig.barClarity)) / 100.0f);
-        return 0.4f + (t * t * 3.8f);
+        float d = GlassConfig.diffusion();
+        return Math.max(0.35f, REGULAR_FROST_DP * (2.0f * d));
     }
 
     static float kyantBlurDp(int kind, float lum) {
-        float t = 1.0f - (Math.max(0, Math.min(100, GlassConfig.barClarity)) / 100.0f);
+        float d = GlassConfig.diffusion();
         if (kind == KyantGlassRenderer.PANEL) {
             float v = Math.max(-1f, Math.min(1f, lum * 2f - 1f));
             float l = v * Math.abs(v);
             float base = 8f + l * (l > 0 ? 8f : 6f);
-            return Math.max(0.8f, base * (0.25f + t * 1.15f));
+            return Math.max(0.8f, base * (0.25f + d * 1.15f));
         }
         if (kind == KyantGlassRenderer.BAR) {
-            return 0.5f + (t * t * 9.5f);
+            return Math.max(0.4f, REGULAR_FROST_DP * (2.0f * d));
         }
-        return 0.35f + (t * t * 3.5f);
+        return Math.max(0.35f, 3.8f * (2.0f * d));
     }
 
     static int kyantFillColor(int kind, boolean night, float lum) {
-        float t = 1.0f - (Math.max(0, Math.min(100, GlassConfig.barClarity)) / 100.0f);
+        float d = GlassConfig.diffusion();
         if (kind == KyantGlassRenderer.BAR) {
             int alpha = night
-                    ? Math.round(0x14 + t * (0x88 - 0x14))
-                    : Math.round(0x14 + t * (0x8c - 0x14));
+                    ? Math.round(0x14 + d * (0x84 - 0x14))
+                    : Math.round(0x14 + d * (0x88 - 0x14));
             return (alpha << 24) | (night ? 0x121212 : 0xfafafa);
         }
         if (kind == KyantGlassRenderer.PANEL) {
-            int alpha = Math.round(0x12 + t * (0x68 - 0x12));
+            int alpha = Math.round(0x12 + d * (0x68 - 0x12));
             return (alpha << 24) | (lum > 0.5f ? 0xffffff : 0x121212);
         }
         int alpha = night
-                ? Math.round(0x18 + t * (0x9a - 0x18))
-                : Math.round(0x16 + t * (0x92 - 0x16));
+                ? Math.round(0x18 + d * (0x92 - 0x18))
+                : Math.round(0x16 + d * (0x8c - 0x16));
         return (alpha << 24) | (night ? 0x121212 : 0xfafafa);
     }
 
     static float menuBlurDp() {
-        float t = 1.0f - (Math.max(0, Math.min(100, GlassConfig.barClarity)) / 100.0f);
-        return 0.6f + (t * t * 5.0f);
+        float d = GlassConfig.diffusion();
+        return Math.max(0.6f, 5.5f * (0.25f + d * 1.5f));
     }
 
     static int[] menuColors(boolean dark) {
-        float t = 1.0f - (Math.max(0, Math.min(100, GlassConfig.barClarity)) / 100.0f);
+        float d = GlassConfig.diffusion();
         if (dark) {
-            int top = Math.round(0x28 + t * (0xb4 - 0x28));
-            int bottom = Math.round(0x20 + t * (0xa0 - 0x20));
+            int top = Math.round(0x28 + d * (0xb0 - 0x28));
+            int bottom = Math.round(0x20 + d * (0x9c - 0x20));
             return new int[]{(top << 24) | 0x24262b, (bottom << 24) | 0x181a1f};
         }
-        int top = Math.round(0x22 + t * (0xa8 - 0x22));
-        int bottom = Math.round(0x18 + t * (0x94 - 0x18));
+        int top = Math.round(0x22 + d * (0xa4 - 0x22));
+        int bottom = Math.round(0x18 + d * (0x90 - 0x18));
         return new int[]{(top << 24) | 0xffffff, (bottom << 24) | 0xf2f5fa};
     }
 
     static int surfaceColor(boolean z) {
-        float t = 1.0f - (Math.max(0, Math.min(100, GlassConfig.barClarity)) / 100.0f);
+        float d = GlassConfig.diffusion();
         int alpha = z
-                ? Math.round(0x12 + t * (0x74 - 0x12))
-                : Math.round(0x10 + t * (0x84 - 0x10));
+                ? Math.round(0x12 + d * (0x72 - 0x12))
+                : Math.round(0x10 + d * (0x80 - 0x10));
         return (alpha << 24) | (z ? 0x141618 : 0xffffff);
     }
 

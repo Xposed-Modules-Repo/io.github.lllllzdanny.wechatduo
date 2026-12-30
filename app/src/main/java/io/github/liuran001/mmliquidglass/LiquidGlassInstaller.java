@@ -212,6 +212,7 @@ final class LiquidGlassInstaller {
         sDropletLogged = false;
         sPaddedScrollers.clear();
         sScrollerPad = 0;
+        ConversationFoldGuard.clear();
         sPageBarDisagreeSinceMs = 0L;
         LiquidGlassModule.log(4, "stale host from a previous Activity dropped, reinstalling");
     }
@@ -602,6 +603,7 @@ final class LiquidGlassInstaller {
     }
 
     private static void maintainScrollerPadding() {
+        ConversationFoldGuard.maintain();
         int i = sScrollerPad;
         if (i <= 0) {
             return;
@@ -672,6 +674,7 @@ final class LiquidGlassInstaller {
                     if (i > 0) {
                         sScrollerPad = i;
                         trackPaddedScroller(viewGroup2);
+                        ConversationFoldGuard.attach(viewGroup2);
                         WeChatListEnd.attach(viewGroup2);
                         ConversationSwipe.attach(viewGroup2);
                         WeChatCards.attach(viewGroup2);
@@ -1459,7 +1462,14 @@ final class LiquidGlassInstaller {
     static void invalidateAppearance() {
         LiquidGlassHostLayout liquidGlassHostLayout = sHostRef.get();
         if (liquidGlassHostLayout != null) {
-            liquidGlassHostLayout.postInvalidate();
+            liquidGlassHostLayout.post(() -> {
+                syncHostBottomInset(liquidGlassHostLayout, sNavigationInset);
+                liquidGlassHostLayout.invalidate();
+            });
+        }
+        View glass = sGlassRef.get();
+        if (glass != null) {
+            glass.postInvalidate();
         }
         View view = sDropletRef.get();
         if (view != null) {

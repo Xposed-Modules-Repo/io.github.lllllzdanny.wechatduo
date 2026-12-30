@@ -9,7 +9,8 @@ import android.widget.TextView;
 final class HostSettings {
     private static final String WX_PAGE = "com.tencent.mm.plugin.setting.ui.setting_new.CommonSettingsUI";
     static final String TABS = "首页悬浮底栏";
-    static final String CLARITY = "全局液态玻璃通透度";
+    static final String DIFFUSION = "液态玻璃扩散强度";
+    static final String BAR_HEIGHT = "底栏高度";
     static final String COLOR = "底栏图标和文字颜色";
     static final String CHAT = "聊天悬浮输入栏";
 

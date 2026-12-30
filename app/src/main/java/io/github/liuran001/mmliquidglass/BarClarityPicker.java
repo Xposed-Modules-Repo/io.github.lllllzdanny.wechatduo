@@ -9,18 +9,18 @@ import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
-/** MIUIX-styled floating dialog for adjusting global liquid glass clarity (0-100%). */
+/** MIUIX-styled floating dialogs for liquid glass diffusion (0-100%) and bottom bar height (0-48dp). */
 final class BarClarityPicker {
     private BarClarityPicker() {}
 
-    private static Boolean rowIsDark(View row) {
-        if (row instanceof TextView && HostSettings.CLARITY.contentEquals(((TextView) row).getText())) {
+    private static Boolean rowIsDark(View row, String matchText) {
+        if (row instanceof TextView && matchText.contentEquals(((TextView) row).getText())) {
             return Color.luminance(((TextView) row).getCurrentTextColor()) > .5;
         }
         if (row instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) row;
             for (int i = 0; i < group.getChildCount(); i++) {
-                Boolean result = rowIsDark(group.getChildAt(i));
+                Boolean result = rowIsDark(group.getChildAt(i), matchText);
                 if (result != null) return result;
             }
         }
@@ -28,32 +28,36 @@ final class BarClarityPicker {
     }
 
     static void open(View anchor, Runnable onSaved) {
-        Boolean dark = rowIsDark(anchor);
+        openDiffusion(anchor, onSaved);
+    }
+
+    static void openDiffusion(View anchor, Runnable onSaved) {
+        Boolean dark = rowIsDark(anchor, HostSettings.DIFFUSION);
         GlassDialog dialog = new GlassDialog(
                 anchor.getContext(),
                 dark != null ? dark : GlassDialog.night(anchor.getContext()),
-                HostSettings.CLARITY);
+                HostSettings.DIFFUSION);
 
         LinearLayout panel = dialog.panel;
 
         LinearLayout header = new LinearLayout(dialog.getContext());
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView subtitle = dialog.label("通透度", 15, dialog.muted);
+        TextView subtitle = dialog.label("扩散强度", 15, dialog.muted);
         header.addView(subtitle, new LinearLayout.LayoutParams(0, -2, 1));
 
-        TextView badge = dialog.label(GlassConfig.barClarity + "%", 16, dialog.accent);
+        TextView badge = dialog.label(GlassConfig.glassDiffusion + "%", 16, dialog.accent);
         badge.setTypeface(Typeface.DEFAULT_BOLD);
         badge.setBackground(dialog.round(dialog.inset, 12));
         badge.setPadding(dialog.dp(12), dialog.dp(4), dialog.dp(12), dialog.dp(4));
         header.addView(badge);
         panel.addView(header, -1, -2);
 
-        SeekBar seek = dialog.miuixSlider(100, GlassConfig.barClarity, dialog.accent);
+        SeekBar seek = dialog.miuixSlider(20, Math.round(GlassConfig.glassDiffusion / 5.0f), dialog.accent);
         LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(-1, dialog.dp(28));
         seekLp.topMargin = dialog.dp(16);
         panel.addView(seek, seekLp);
 
-        TextView hint = dialog.label("数值越高越通透，数值越低雾面与白遮罩越强，作用于底栏、聊天页悬浮按钮、输入框与弹窗。", 13, dialog.muted);
+        TextView hint = dialog.label("数值越低越清透通亮，数值越高雾面扩散越强（默认 50%），作用于底栏、聊天页悬浮按钮、输入框与弹窗。", 13, dialog.muted);
         hint.setLineSpacing(dialog.dp(3), 1f);
         LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(-1, -2);
         hintLp.topMargin = dialog.dp(14);
@@ -61,24 +65,83 @@ final class BarClarityPicker {
 
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                badge.setText(progress + "%");
+                badge.setText((progress * 5) + "%");
             }
             @Override public void onStartTrackingTouch(SeekBar bar) {}
             @Override public void onStopTrackingTouch(SeekBar bar) {}
         });
 
         dialog.button("恢复默认", false, () -> {
-            GlassConfig.saveBarClarity(60);
+            GlassConfig.saveGlassDiffusion(50);
             LiquidGlassInstaller.invalidateAppearance();
             if (onSaved != null) onSaved.run();
         });
         dialog.button("取消", false, null);
         dialog.button("确定", true, () -> {
-            GlassConfig.saveBarClarity(seek.getProgress());
+            GlassConfig.saveGlassDiffusion(seek.getProgress() * 5);
             LiquidGlassInstaller.invalidateAppearance();
             if (onSaved != null) onSaved.run();
         });
 
+        attachDismissCleanup(anchor, dialog);
+    }
+
+    static void openBarHeight(View anchor, Runnable onSaved) {
+        Boolean dark = rowIsDark(anchor, HostSettings.BAR_HEIGHT);
+        GlassDialog dialog = new GlassDialog(
+                anchor.getContext(),
+                dark != null ? dark : GlassDialog.night(anchor.getContext()),
+                HostSettings.BAR_HEIGHT);
+
+        LinearLayout panel = dialog.panel;
+
+        LinearLayout header = new LinearLayout(dialog.getContext());
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView subtitle = dialog.label("悬浮距底高度", 15, dialog.muted);
+        header.addView(subtitle, new LinearLayout.LayoutParams(0, -2, 1));
+
+        TextView badge = dialog.label(GlassConfig.barOffsetDp + " dp", 16, dialog.accent);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setBackground(dialog.round(dialog.inset, 12));
+        badge.setPadding(dialog.dp(12), dialog.dp(4), dialog.dp(12), dialog.dp(4));
+        header.addView(badge);
+        panel.addView(header, -1, -2);
+
+        SeekBar seek = dialog.miuixSlider(48, Math.max(0, Math.min(48, GlassConfig.barOffsetDp)), dialog.accent);
+        LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(-1, dialog.dp(28));
+        seekLp.topMargin = dialog.dp(16);
+        panel.addView(seek, seekLp);
+
+        TextView hint = dialog.label("调节首页液态玻璃底栏距离屏幕底部的悬浮高度（0–48 dp，默认 16 dp）。", 13, dialog.muted);
+        hint.setLineSpacing(dialog.dp(3), 1f);
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(-1, -2);
+        hintLp.topMargin = dialog.dp(14);
+        panel.addView(hint, hintLp);
+
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                badge.setText(progress + " dp");
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+        });
+
+        dialog.button("恢复默认", false, () -> {
+            GlassConfig.saveBarOffsetDp(16);
+            LiquidGlassInstaller.invalidateAppearance();
+            if (onSaved != null) onSaved.run();
+        });
+        dialog.button("取消", false, null);
+        dialog.button("确定", true, () -> {
+            GlassConfig.saveBarOffsetDp(seek.getProgress());
+            LiquidGlassInstaller.invalidateAppearance();
+            if (onSaved != null) onSaved.run();
+        });
+
+        attachDismissCleanup(anchor, dialog);
+    }
+
+    private static void attachDismissCleanup(View anchor, GlassDialog dialog) {
         View.OnAttachStateChangeListener cleanup = new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View v) {}
             @Override public void onViewDetachedFromWindow(View v) { dialog.dismiss(); }

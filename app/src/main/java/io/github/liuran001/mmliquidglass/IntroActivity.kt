@@ -188,7 +188,8 @@ object DuoSettingsStore {
     private var loaded = false
     var floatingTabs by mutableStateOf(true)
     var floatingChat by mutableStateOf(true)
-    var barClarity by mutableStateOf(60)
+    var glassDiffusion by mutableStateOf(50)
+    var barOffsetDp by mutableStateOf(16)
     var tabColor by mutableStateOf(TabTint.ORIGINAL)
     var autoCheckUpdate by mutableStateOf(true)
     var updateSource by mutableStateOf(ReleaseCheck.SOURCE_GITHUB)
@@ -201,7 +202,8 @@ object DuoSettingsStore {
         val p = context.getSharedPreferences(LOCAL_PREFS, Context.MODE_PRIVATE)
         floatingTabs = p.getBoolean(GlassConfig.FLOATING_TABS, true)
         floatingChat = p.getBoolean(GlassConfig.FLOATING_CHAT, true)
-        barClarity = p.getInt(GlassConfig.BAR_CLARITY, 60).coerceIn(0, 100)
+        glassDiffusion = p.getInt(GlassConfig.GLASS_DIFFUSION, 50).coerceIn(0, 100)
+        barOffsetDp = p.getInt(GlassConfig.BAR_OFFSET_DP, 16).coerceIn(0, 48)
         tabColor = p.getInt(GlassConfig.TAB_COLOR, TabTint.ORIGINAL)
         autoCheckUpdate = ReleaseCheck.isAutoCheckEnabled(context)
         updateSource = ReleaseCheck.getUpdateSource(context)
@@ -239,8 +241,14 @@ object DuoSettingsStore {
         persist(context)
     }
 
-    fun updateBarClarity(context: Context, value: Int) {
-        barClarity = value.coerceIn(0, 100)
+    fun updateGlassDiffusion(context: Context, value: Int) {
+        val stepped = (kotlin.math.round(value / 5f).toInt() * 5).coerceIn(0, 100)
+        glassDiffusion = stepped
+        persist(context)
+    }
+
+    fun updateBarOffsetDp(context: Context, value: Int) {
+        barOffsetDp = value.coerceIn(0, 48)
         persist(context)
     }
 
@@ -254,7 +262,8 @@ object DuoSettingsStore {
         context.getSharedPreferences(LOCAL_PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(GlassConfig.FLOATING_TABS, floatingTabs)
             .putBoolean(GlassConfig.FLOATING_CHAT, floatingChat)
-            .putInt(GlassConfig.BAR_CLARITY, barClarity)
+            .putInt(GlassConfig.GLASS_DIFFUSION, glassDiffusion)
+            .putInt(GlassConfig.BAR_OFFSET_DP, barOffsetDp)
             .putInt(GlassConfig.TAB_COLOR, tabColor)
             .putLong(GlassConfig.REMOTE_REV, rev)
             .apply()
@@ -263,7 +272,8 @@ object DuoSettingsStore {
             service.getRemotePreferences(GlassConfig.MODULE_PREFS).edit()
                 .putBoolean(GlassConfig.FLOATING_TABS, floatingTabs)
                 .putBoolean(GlassConfig.FLOATING_CHAT, floatingChat)
-                .putInt(GlassConfig.BAR_CLARITY, barClarity)
+                .putInt(GlassConfig.GLASS_DIFFUSION, glassDiffusion)
+                .putInt(GlassConfig.BAR_OFFSET_DP, barOffsetDp)
                 .putInt(GlassConfig.TAB_COLOR, tabColor)
                 .putLong(GlassConfig.REMOTE_REV, rev)
                 .apply()
@@ -563,27 +573,64 @@ private fun SettingsCard() {
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(HostSettings.CLARITY, color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                    Text(HostSettings.DIFFUSION, color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f))
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .background(colors.secondary)
-                            .clickable { DuoSettingsStore.updateBarClarity(context, 60) }
+                            .clickable { DuoSettingsStore.updateGlassDiffusion(context, 50) }
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                     ) {
-                        Text("${DuoSettingsStore.barClarity}% · 默认60%", color = colors.primary, fontSize = 12.sp,
+                        Text("${DuoSettingsStore.glassDiffusion}% · 默认50%", color = colors.primary, fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
                 Slider(
-                    value = DuoSettingsStore.barClarity / 100f,
-                    onValueChange = { DuoSettingsStore.updateBarClarity(context, kotlin.math.round(it * 100f).toInt()) },
+                    value = DuoSettingsStore.glassDiffusion / 100f,
+                    onValueChange = { DuoSettingsStore.updateGlassDiffusion(context, kotlin.math.round(it * 100f).toInt()) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(6.dp))
-                Text("作用于首页底栏、聊天页悬浮按钮、输入框及弹窗液态玻璃背景。",
+                Text("调节液态玻璃雾面扩散强度（0%–100%），作用于首页底栏、聊天页悬浮按钮、输入框与弹窗。",
+                    color = colors.onSurfaceVariantSummary, fontSize = 12.sp, lineHeight = 17.sp)
+            }
+            SoftDividerInset()
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        HostSettings.BAR_HEIGHT,
+                        color = if (DuoSettingsStore.floatingTabs) colors.onSurface else colors.onSurface.copy(alpha = .4f),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.secondary)
+                            .clickable(enabled = DuoSettingsStore.floatingTabs) {
+                                DuoSettingsStore.updateBarOffsetDp(context, 16)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text("${DuoSettingsStore.barOffsetDp} dp · 默认16dp", color = colors.primary, fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Slider(
+                    value = DuoSettingsStore.barOffsetDp / 48f,
+                    onValueChange = { DuoSettingsStore.updateBarOffsetDp(context, kotlin.math.round(it * 48f).toInt()) },
+                    enabled = DuoSettingsStore.floatingTabs,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text("调节首页悬浮底栏距离屏幕底部的高度（0–48 dp）。",
                     color = colors.onSurfaceVariantSummary, fontSize = 12.sp, lineHeight = 17.sp)
             }
             SoftDividerInset()

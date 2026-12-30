@@ -38,10 +38,13 @@ final class LiquidGlassPanel extends View {
     private final Path mClip;
     private final float mDensity;
     private RenderEffect mFrost;
-    private int mLastClarity = -1;
+    private int mLastDiffusion = -1;
     private RuntimeShader mHighlightShader;
     private float mInteraction;
     private float mInteractionX;
+    private float mLastInteraction = -1.0f;
+    private float mLastInteractionX = -1.0f;
+    private final android.graphics.Outline mNodeOutline = new android.graphics.Outline();
     private RuntimeShader mLens;
     private boolean mNight;
     private final RenderNode mNode;
@@ -55,12 +58,8 @@ final class LiquidGlassPanel extends View {
     private final Paint mWashPlus;
 
     void setInteraction(float f, float f2) {
-        if (this.mInteraction == f && this.mInteractionX == f2) {
-            return;
-        }
         this.mInteraction = f;
         this.mInteractionX = f2;
-        invalidate();
     }
 
     /* JADX INFO: renamed from: lambda$new$0$io-github-liuran001-mmliquidglass-LiquidGlassPanel, reason: not valid java name */
@@ -168,16 +167,17 @@ final class LiquidGlassPanel extends View {
             int[] iArr = this.mProbe;
             int i = iArr[0];
             int[] iArr2 = this.mCapturedAt;
-            z = (i == iArr2[0] && iArr[1] == iArr2[1] && ViewGeom.cumulativeScale(this) == this.mCapturedScale) ? false : true;
+            z = (i == iArr2[0] && iArr[1] == iArr2[1]
+                    && Math.abs(ViewGeom.cumulativeScale(this) - this.mCapturedScale) < 0.05f) ? false : true;
         }
         this.mRecapturedLastFrame = z;
         return z;
     }
 
     private void drawPanel(Canvas canvas, int i, int i2, float f, RenderNode renderNode, int[] iArr, float f2) {
-        int clarity = GlassConfig.barClarity;
-        if (clarity != this.mLastClarity) {
-            this.mLastClarity = clarity;
+        int diffusion = GlassConfig.glassDiffusion;
+        if (diffusion != this.mLastDiffusion) {
+            this.mLastDiffusion = diffusion;
             this.mFrost = GlassMaterial.barFrost(this.mDensity);
             this.mChain = null;
             this.mSurfacePaint.setColor(GlassMaterial.surfaceColor(this.mNight));
@@ -230,10 +230,10 @@ final class LiquidGlassPanel extends View {
             int i7 = this.mPad;
             Backdrop.draw(recordingCanvasBeginRecording, viewGroup, z, i6 - i7, iArr[1] - i7, i4, i5);
             renderNode.endRecording();
-            if (this.mChain == null || this.mChainW != i || this.mChainH != i2 || this.mInteraction > 0.001f) {
+            if (this.mChain == null || this.mChainW != i || this.mChainH != i2) {
                 RuntimeShader runtimeShader = this.mLens;
                 if (Build.VERSION.SDK_INT >= LENS_MIN_SDK && runtimeShader != null) {
-                    float tintAmount = 1.0f - (Math.max(0, Math.min(100, GlassConfig.barClarity)) / 100.0f);
+                    float diffusionNorm = GlassConfig.diffusion();
                     this.mChain = LiquidGlass3DShader.buildEffect(
                             runtimeShader,
                             this.mFrost,
@@ -243,10 +243,10 @@ final class LiquidGlassPanel extends View {
                             this.mDensity * 9.5f,
                             0.10f,
                             this.mDensity,
-                            tintAmount,
+                            diffusionNorm,
                             this.mNight,
-                            this.mInteractionX, i2 * 0.5f,
-                            this.mInteraction);
+                            i * 0.5f, i2 * 0.5f,
+                            0.0f);
                 } else {
                     this.mChain = this.mFrost;
                 }
@@ -254,9 +254,8 @@ final class LiquidGlassPanel extends View {
                 this.mChainH = i2;
             }
             renderNode.setRenderEffect(this.mChain);
-            android.graphics.Outline nodeOutline = new android.graphics.Outline();
-            nodeOutline.setRoundRect(i3, i3, i3 + i, i3 + i2, f);
-            renderNode.setOutline(nodeOutline);
+            this.mNodeOutline.setRoundRect(i3, i3, i3 + i, i3 + i2, f);
+            renderNode.setOutline(this.mNodeOutline);
             renderNode.setClipToOutline(true);
             canvas.save();
             int i9 = this.mPad;

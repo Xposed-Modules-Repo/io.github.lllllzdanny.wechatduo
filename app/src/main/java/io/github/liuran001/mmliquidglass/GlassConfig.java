@@ -17,13 +17,14 @@ final class GlassConfig {
     static final String FLOATING_CHAT = "floating_chat";
     static final String MODULE_PREFS = "appearance";
     private static final String PREFS = "wx_liquid_glass_cfg";
-    static volatile int barOffsetDp = 18;
+    static volatile int barOffsetDp = 16;
+    static final String BAR_OFFSET_DP = "bar_offset_dp";
     static final String TAB_COLOR = "tab_color";
-    static final String BAR_CLARITY = "bar_clarity";
+    static final String GLASS_DIFFUSION = "glass_diffusion";
     static final String REMOTE_REV = "remote_rev";
     private static final String LAST_REMOTE_REV = "last_remote_rev";
     static volatile int tabColor;
-    static volatile int barClarity = 60;
+    static volatile int glassDiffusion = 50;
     static volatile boolean floatingTabs = true;
     static volatile boolean floatingChat = true;
     private static boolean defaultBlack;
@@ -38,10 +39,10 @@ final class GlassConfig {
         if (local != null) return;
         try {
             local = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-            barOffsetDp = local.getInt("barOffsetDp", barOffsetDp);
+            barOffsetDp = Math.max(0, Math.min(48, local.getInt(BAR_OFFSET_DP, local.getInt("barOffsetDp", 16))));
             floatingTabs = local.getBoolean(FLOATING_TABS, true);
             floatingChat = local.getBoolean(FLOATING_CHAT, true);
-            barClarity = Math.max(0, Math.min(100, local.getInt(BAR_CLARITY, 60)));
+            glassDiffusion = Math.max(0, Math.min(100, local.getInt(GLASS_DIFFUSION, 50)));
             readColor();
             if (pendingRemote != null) {
                 applyRemote(pendingRemote);
@@ -70,11 +71,30 @@ final class GlassConfig {
         tabColor = color;
     }
 
-    static synchronized void saveBarClarity(int clarity) {
-        int clamped = Math.max(0, Math.min(100, clarity));
-        barClarity = clamped;
+    /**
+     * Remaps the 0..100% user slider so 50% maps to the crisp 0.10 midpoint:
+     * 0% -> 0.00, 50% -> 0.10, 100% -> 0.60.
+     */
+    static float diffusion() {
+        float s = Math.max(0, Math.min(100, glassDiffusion)) / 100.0f;
+        if (s <= 0.5f) {
+            return s * 0.20f;
+        }
+        return 0.10f + (s - 0.5f) * 1.00f;
+    }
+
+    static synchronized void saveGlassDiffusion(int diffusion) {
+        int clamped = Math.max(0, Math.min(100, diffusion));
+        glassDiffusion = clamped;
         if (local == null) return;
-        local.edit().putInt(BAR_CLARITY, clamped).apply();
+        local.edit().putInt(GLASS_DIFFUSION, clamped).apply();
+    }
+
+    static synchronized void saveBarOffsetDp(int dp) {
+        int clamped = Math.max(0, Math.min(48, dp));
+        barOffsetDp = clamped;
+        if (local == null) return;
+        local.edit().putInt(BAR_OFFSET_DP, clamped).putInt("barOffsetDp", clamped).apply();
     }
 
     static synchronized boolean applyRemote(SharedPreferences remote) {
@@ -86,7 +106,8 @@ final class GlassConfig {
             if (rev > 0L) {
                 floatingTabs = remote.getBoolean(FLOATING_TABS, floatingTabs);
                 floatingChat = remote.getBoolean(FLOATING_CHAT, floatingChat);
-                barClarity = Math.max(0, Math.min(100, remote.getInt(BAR_CLARITY, barClarity)));
+                glassDiffusion = Math.max(0, Math.min(100, remote.getInt(GLASS_DIFFUSION, glassDiffusion)));
+                barOffsetDp = Math.max(0, Math.min(48, remote.getInt(BAR_OFFSET_DP, barOffsetDp)));
                 if (remote.contains(TAB_COLOR)) {
                     tabColor = remote.getInt(TAB_COLOR, TabTint.ORIGINAL);
                 } else {
@@ -115,11 +136,17 @@ final class GlassConfig {
             floatingChat = v;
             editor.putBoolean(FLOATING_CHAT, v);
         }
-        if (remote.contains(BAR_CLARITY)) {
-            int v = Math.max(0, Math.min(100, remote.getInt(BAR_CLARITY, barClarity)));
-            if (v != barClarity) changed = true;
-            barClarity = v;
-            editor.putInt(BAR_CLARITY, v);
+        if (remote.contains(GLASS_DIFFUSION)) {
+            int v = Math.max(0, Math.min(100, remote.getInt(GLASS_DIFFUSION, glassDiffusion)));
+            if (v != glassDiffusion) changed = true;
+            glassDiffusion = v;
+            editor.putInt(GLASS_DIFFUSION, v);
+        }
+        if (remote.contains(BAR_OFFSET_DP)) {
+            int v = Math.max(0, Math.min(48, remote.getInt(BAR_OFFSET_DP, barOffsetDp)));
+            if (v != barOffsetDp) changed = true;
+            barOffsetDp = v;
+            editor.putInt(BAR_OFFSET_DP, v).putInt("barOffsetDp", v);
         }
         if (remote.contains(TAB_COLOR)) {
             int v = remote.getInt(TAB_COLOR, TabTint.ORIGINAL);

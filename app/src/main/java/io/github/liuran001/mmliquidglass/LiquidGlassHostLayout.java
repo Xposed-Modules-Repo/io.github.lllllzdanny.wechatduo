@@ -74,6 +74,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
     private float mShadowOffsetY;
     private int mShadowPad;
     private final Paint mShadowPaint;
+    private final Paint mContactShadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF mTabBounds;
     private final Path mSliderClip = new Path();
     private final RectF mSliderBounds = new RectF();
@@ -190,6 +191,10 @@ final class LiquidGlassHostLayout extends FrameLayout {
         setPadding(iRound, iRound, iRound, iRound);
         this.mShadowPaint.setColor(-16777216);
         this.mShadowPaint.setShadowLayer(10.0f * f, 0.0f, f * 2.0f, mDarkMode ? 0x33000000 : 0x1a000000);
+        // Silky-smooth contact shadow hidden right behind the glass bar (eliminates shader-edge aliasing)
+        this.mContactShadowPaint.setStyle(Paint.Style.FILL);
+        this.mContactShadowPaint.setColor(mDarkMode ? 0x30000000 : 0x22000000);
+        this.mContactShadowPaint.setMaskFilter(new android.graphics.BlurMaskFilter(2.2f * f, android.graphics.BlurMaskFilter.Blur.OUTER));
         invalidate();
     }
 
@@ -225,6 +230,10 @@ final class LiquidGlassHostLayout extends FrameLayout {
         this.mShadowPaint.setAlpha(this.mShadowAlpha);
         canvas.drawRoundRect(f, f2, width, height, f3, f3, this.mShadowPaint);
         this.mShadowPaint.setAlpha(alpha);
+        int contactAlpha = this.mContactShadowPaint.getAlpha();
+        this.mContactShadowPaint.setAlpha(Math.round(contactAlpha * (this.mShadowAlpha / 255.0f)));
+        canvas.drawRoundRect(f, f2, width, height, f3, f3, this.mContactShadowPaint);
+        this.mContactShadowPaint.setAlpha(contactAlpha);
         canvas.restoreToCount(iSave);
     }
 
@@ -571,14 +580,21 @@ final class LiquidGlassHostLayout extends FrameLayout {
         silenceTabLabels(viewGroup);
         boolean directIcons = prepareTabIconBitmaps(viewGroup);
 
+        boolean scaledBar = Math.abs(this.mPillShadowScale - 1.0f) > 0.0005f;
+        float barCx = getPaddingLeft() + (getWidth() - getPaddingLeft() - getPaddingRight()) * 0.5f + this.mPillOffsetX;
+        float barCy = getPaddingTop() + (getHeight() - getPaddingTop() - getPaddingBottom()) * 0.5f + this.mPillOffsetY;
+
         int neutralColor = mDarkMode ? 0xffffffff : 0xff000000;
         mSelectionPaint.setColorFilter(TabColors.tint(neutralColor));
         mSelectionPaint.setAlpha(255);
         int outer = canvas.save();
-        canvas.clipOutPath(this.mBadgeExclusions);
         if (hasSliderClip) {
             canvas.clipOutPath(this.mSliderClip);
         }
+        if (scaledBar) {
+            canvas.scale(this.mPillShadowScale, this.mPillShadowScale, barCx, barCy);
+        }
+        canvas.clipOutPath(this.mBadgeExclusions);
         boolean drawn = false;
         if (directIcons) {
             drawTabIconBitmaps(canvas, viewGroup, false, neutralColor);
@@ -597,8 +613,13 @@ final class LiquidGlassHostLayout extends FrameLayout {
             float lensP = (mIndicator instanceof DropletPanel)
                     ? Math.max(0.0f, Math.min(1.0f, ((DropletPanel) mIndicator).progress()))
                     : 0.0f;
+            // Fade the tab icon/label lens shader out quadratically ahead of the
+            // spring tail so icons & text snap back to razor-sharp native Canvas
+            // rendering quickly instead of lingering blurry during release.
+            float tabLensLinear = Math.max(0.0f, Math.min(1.0f, (lensP - 0.18f) / 0.82f));
+            float tabLensP = tabLensLinear * tabLensLinear;
             boolean usedLens = false;
-            if (Build.VERSION.SDK_INT >= 33 && lensP > DropletPanel.PREVIEW_THRESHOLD && canvas.isHardwareAccelerated()) {
+            if (Build.VERSION.SDK_INT >= 33 && tabLensP > DropletPanel.PREVIEW_THRESHOLD && canvas.isHardwareAccelerated()) {
                 try {
                     if (mSliderLensShader == null) {
                         mSliderLensShader = new android.graphics.RuntimeShader(DropletPanel.LENS_SHADER);
@@ -615,6 +636,9 @@ final class LiquidGlassHostLayout extends FrameLayout {
                     android.graphics.RecordingCanvas rc = mSliderLensNode.beginRecording(nw, nh);
                     try {
                         rc.translate(pad - mSliderBounds.left, pad - mSliderBounds.top);
+                        if (scaledBar) {
+                            rc.scale(this.mPillShadowScale, this.mPillShadowScale, barCx, barCy);
+                        }
                         if (directIcons) {
                             drawTabIconBitmaps(rc, viewGroup, true, accent);
                         } else {
@@ -636,10 +660,11 @@ final class LiquidGlassHostLayout extends FrameLayout {
                     mSliderLensShader.setFloatUniform("size", sw, sh);
                     mSliderLensShader.setFloatUniform("offset", -pad, -pad);
                     mSliderLensShader.setFloatUniform("cornerRadii", sr, sr, sr, sr);
-                    mSliderLensShader.setFloatUniform("refractionHeight", lensP * 11.0f * mDensity);
-                    mSliderLensShader.setFloatUniform("refractionAmount", -(lensP * 4.5f * mDensity));
+                    mSliderLensShader.setFloatUniform("refractionHeight", tabLensP * 14.5f * mDensity);
+                    mSliderLensShader.setFloatUniform("refractionAmount", tabLensP * 14.5f * mDensity);
                     mSliderLensShader.setFloatUniform("depthEffect", 0.0f);
-                    mSliderLensShader.setFloatUniform("chromaticAberration", 0.0f);
+                    mSliderLensShader.setFloatUniform("centerZoom", tabLensP * 0.06f);
+                    mSliderLensShader.setFloatUniform("chromaticAberration", tabLensP * 4.2f * mDensity);
                     mSliderLensNode.setRenderEffect(
                             android.graphics.RenderEffect.createRuntimeShaderEffect(mSliderLensShader, "content"));
                     int save = canvas.save();
@@ -655,13 +680,18 @@ final class LiquidGlassHostLayout extends FrameLayout {
             }
             if (!usedLens) {
                 int save = canvas.save();
-                if (canvas.clipPath(this.mSliderClip) && canvas.clipOutPath(this.mBadgeExclusions)) {
-                    if (directIcons) {
-                        drawTabIconBitmaps(canvas, viewGroup, true, accent);
-                    } else {
-                        drawn |= drawTabPass(canvas, j, z, mAccentPaint, true);
+                if (canvas.clipPath(this.mSliderClip)) {
+                    if (scaledBar) {
+                        canvas.scale(this.mPillShadowScale, this.mPillShadowScale, barCx, barCy);
                     }
-                    drawTabLabels(canvas, viewGroup, accent);
+                    if (canvas.clipOutPath(this.mBadgeExclusions)) {
+                        if (directIcons) {
+                            drawTabIconBitmaps(canvas, viewGroup, true, accent);
+                        } else {
+                            drawn |= drawTabPass(canvas, j, z, mAccentPaint, true);
+                        }
+                        drawTabLabels(canvas, viewGroup, accent);
+                    }
                 }
                 canvas.restoreToCount(save);
             }
@@ -698,6 +728,9 @@ final class LiquidGlassHostLayout extends FrameLayout {
                     && canvas.isHardwareAccelerated();
             if (skipInsideSlider) {
                 canvas.clipOutPath(this.mSliderClip);
+            }
+            if (scaledBar) {
+                canvas.scale(this.mPillShadowScale, this.mPillShadowScale, barCx, barCy);
             }
             if (canvas.clipPath(this.mBadgeExclusions)) {
                 drawn |= drawTabPass(canvas, j, z, null);

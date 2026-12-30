@@ -17,7 +17,8 @@ import java.lang.ref.WeakReference;
  */
 final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
     private static final float BAR_GROWTH_DP = 10.0f;
-    private static final float PRESSED_SCALE = 1.44f;
+    private static final float PRESSED_SCALE_X = 1.38f;
+    private static final float PRESSED_SCALE_Y = 1.48f;
     private static final float SETTLE_FRACTION = 0.08f;
     private static final float STRETCH_LIMIT = 0.14f;
     private static final float PILL_FOLLOW_MAX_X_DP = 2.2f;
@@ -48,16 +49,15 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
     private int mPointerId = -1;
     private int mSelectedIndex = -1;
     private int mDestinationIndex = -1;
-    // Smooth, symmetric glide-and-cushion brake without wild border overshoot.
-    // Keep mPress critically damped (1.0f) so the glass border never twitches
-    // when contracting back to the resting pill.
-    private final Spring mValue = new Spring(0.86f, 220.0f, 0.001f, 0.0f);
-    private final Spring mVelocity = new Spring(0.80f, 200.0f, 0.010000001f, 0.0f);
-    private final Spring mPress = new Spring(1.0f, 380.0f, 0.002f, 0.0f);
-    private final Spring mScaleX = new Spring(0.82f, 240.0f, 0.001f, 1.0f);
-    private final Spring mScaleY = new Spring(0.82f, 240.0f, 0.001f, 1.0f);
-    private final Spring mPillOffsetX = new Spring(0.70f, 320.0f, 0.05f, 0.0f);
-    private final Spring mPillOffsetY = new Spring(0.70f, 320.0f, 0.05f, 0.0f);
+    // Critically damped press + scale springs in lockstep so the droplet contracts
+    // seamlessly into the resting grey pill with zero bounce, jump, or frame hitch.
+    private final Spring mValue = new Spring(0.88f, 230.0f, 0.001f, 0.0f);
+    private final Spring mVelocity = new Spring(0.85f, 200.0f, 0.010000001f, 0.0f);
+    private final Spring mPress = new Spring(1.0f, 460.0f, 0.004f, 0.0f);
+    private final Spring mScaleX = new Spring(1.0f, 420.0f, 0.001f, 1.0f);
+    private final Spring mScaleY = new Spring(1.0f, 420.0f, 0.001f, 1.0f);
+    private final Spring mPillOffsetX = new Spring(0.85f, 320.0f, 0.05f, 0.0f);
+    private final Spring mPillOffsetY = new Spring(0.85f, 320.0f, 0.05f, 0.0f);
 
     private static float clamp(float f, float f2, float f3) {
         return BarDragMath.clamp(f, f2, f3);
@@ -318,8 +318,8 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
         if (!cancel && wasTap) {
             // Single tap: smooth symmetric glass cushion into the tapped tab.
             mPress.animateTo(1.0f);
-            mScaleX.animateTo(1.22f);
-            mScaleY.animateTo(1.22f);
+            mScaleX.animateTo(1.18f);
+            mScaleY.animateTo(1.28f);
         }
         release();
         if (!cancel && target != current) {
@@ -336,13 +336,9 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
     private void press(boolean startCompact) {
         mReleasePending = false;
         mLastSampleMs = 0L;
-        if (startCompact && mPress.value() < 0.15f) {
-            mScaleX.snapTo(0.84f);
-            mScaleY.snapTo(0.84f);
-        }
         mPress.animateTo(1.0f);
-        mScaleX.animateTo(PRESSED_SCALE);
-        mScaleY.animateTo(PRESSED_SCALE);
+        mScaleX.animateTo(PRESSED_SCALE_X);
+        mScaleY.animateTo(PRESSED_SCALE_Y);
         schedule();
     }
 
@@ -456,18 +452,21 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
                 host.getPaddingLeft(), host.getPaddingRight(), host.indicatorInset(), count, fallback);
         host.setSlider(highlight);
         indicator.setTranslationX(center - indicatorW * 0.5f - host.getPaddingLeft() + offsetX);
-        indicator.setTranslationY(offsetY);
-        // Symmetric speed-based stretch (identical left-to-right and right-to-left)
+        indicator.setTranslationY(host.indicatorInset() + offsetY);
+        // Symmetric speed-based stretch (only while glass droplet is active; never warps resting grey pill)
         float speed = Math.abs(mVelocity.value()) / 10f;
-        float stretchX = clamp(0.45f * speed, 0f, STRETCH_LIMIT);
-        float stretchY = clamp(0.18f * speed, 0f, 0.08f);
+        float stretchX = clamp(0.45f * speed, 0f, STRETCH_LIMIT) * press;
+        float stretchY = clamp(0.18f * speed, 0f, 0.08f) * press;
         indicator.setScaleX(mScaleX.value() * (1f + stretchX));
         indicator.setScaleY(mScaleY.value() * (1f - stretchY));
         host.invalidate();
         if (indicator instanceof DropletPanel) {
             DropletPanel panel = (DropletPanel) indicator;
+            float prev = panel.progress();
             panel.setProgress(press);
-            panel.refresh();
+            if (prev == press) {
+                panel.refresh();
+            }
         }
         if (pill instanceof LiquidGlassPanel) {
             float centerInPill = center - host.getPaddingLeft();
