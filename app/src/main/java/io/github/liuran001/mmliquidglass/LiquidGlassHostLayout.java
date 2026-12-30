@@ -57,6 +57,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
     private final Paint mGlossPaint;
     private DropletPanel mIndicator;
     private float mPillOffsetX;
+    private float mPillOffsetY;
     private float mPillShadowScale;
     private ViewTreeObserver.OnPreDrawListener mPreDrawListener;
     private Bitmap mRegionBuf;
@@ -118,13 +119,23 @@ final class LiquidGlassHostLayout extends FrameLayout {
         return this.mPillOffsetX;
     }
 
+    float pillOffsetY() {
+        return this.mPillOffsetY;
+    }
+
     void setPillTransform(float f, float f2) {
-        if (this.mPillOffsetX == f2 && this.mPillShadowScale == f) {
+        setPillTransform(f, f2, 0.0f);
+    }
+
+    void setPillTransform(float f, float f2, float f3) {
+        if (this.mPillOffsetX == f2 && this.mPillOffsetY == f3 && this.mPillShadowScale == f) {
             return;
         }
         ViewGroup viewGroup = this.mBar;
         viewGroup.setTranslationX(viewGroup.getTranslationX() + (f2 - this.mPillOffsetX));
+        viewGroup.setTranslationY(viewGroup.getTranslationY() + (f3 - this.mPillOffsetY));
         this.mPillOffsetX = f2;
+        this.mPillOffsetY = f3;
         this.mPillShadowScale = f;
         invalidate();
     }
@@ -200,7 +211,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
         }
         float f3 = (height - f2) * 0.5f;
         int iSave = canvas.save();
-        canvas.translate(this.mPillOffsetX, this.mShadowOffsetY);
+        canvas.translate(this.mPillOffsetX, this.mShadowOffsetY + this.mPillOffsetY);
         float f4 = this.mPillShadowScale;
         canvas.scale(f4, f4, (f + width) * 0.5f, (f2 + height) * 0.5f);
         if (this.mShadowClipW != getWidth() || this.mShadowClipH != getHeight()) {
@@ -610,6 +621,14 @@ final class LiquidGlassHostLayout extends FrameLayout {
                             drawn |= drawTabPass(rc, j, z, mAccentPaint, true);
                         }
                         drawTabLabels(rc, viewGroup, accent);
+                        // Include red badges/dots in the same refracted lens layer as icons & labels
+                        if (!mBadgeExclusions.isEmpty()) {
+                            int bSave = rc.save();
+                            if (rc.clipPath(this.mBadgeExclusions)) {
+                                drawTabPass(rc, j, z, null);
+                            }
+                            rc.restoreToCount(bSave);
+                        }
                     } finally {
                         mSliderLensNode.endRecording();
                     }
@@ -617,14 +636,14 @@ final class LiquidGlassHostLayout extends FrameLayout {
                     mSliderLensShader.setFloatUniform("size", sw, sh);
                     mSliderLensShader.setFloatUniform("offset", -pad, -pad);
                     mSliderLensShader.setFloatUniform("cornerRadii", sr, sr, sr, sr);
-                    mSliderLensShader.setFloatUniform("refractionHeight", lensP * 18.0f * mDensity);
-                    mSliderLensShader.setFloatUniform("refractionAmount", -(lensP * 20.0f * mDensity));
-                    mSliderLensShader.setFloatUniform("depthEffect", 0.30f);
-                    mSliderLensShader.setFloatUniform("chromaticAberration", 0.45f);
+                    mSliderLensShader.setFloatUniform("refractionHeight", lensP * 11.0f * mDensity);
+                    mSliderLensShader.setFloatUniform("refractionAmount", -(lensP * 4.5f * mDensity));
+                    mSliderLensShader.setFloatUniform("depthEffect", 0.0f);
+                    mSliderLensShader.setFloatUniform("chromaticAberration", 0.0f);
                     mSliderLensNode.setRenderEffect(
                             android.graphics.RenderEffect.createRuntimeShaderEffect(mSliderLensShader, "content"));
                     int save = canvas.save();
-                    if (canvas.clipPath(this.mSliderClip) && canvas.clipOutPath(this.mBadgeExclusions)) {
+                    if (canvas.clipPath(this.mSliderClip)) {
                         canvas.translate(mSliderBounds.left - pad, mSliderBounds.top - pad);
                         canvas.drawRenderNode(mSliderLensNode);
                     }
@@ -672,6 +691,14 @@ final class LiquidGlassHostLayout extends FrameLayout {
         }
         if (!mBadgeExclusions.isEmpty()) {
             int save = canvas.save();
+            boolean skipInsideSlider = hasSliderClip
+                    && Build.VERSION.SDK_INT >= 33
+                    && (mIndicator instanceof DropletPanel)
+                    && ((DropletPanel) mIndicator).progress() > DropletPanel.PREVIEW_THRESHOLD
+                    && canvas.isHardwareAccelerated();
+            if (skipInsideSlider) {
+                canvas.clipOutPath(this.mSliderClip);
+            }
             if (canvas.clipPath(this.mBadgeExclusions)) {
                 drawn |= drawTabPass(canvas, j, z, null);
             }

@@ -18,12 +18,14 @@ import java.util.List;
 final class GlassButtonInteraction {
     private static final float PRESS_DAMPING = 0.72f;
     private static final float PRESS_STIFFNESS = 780.0f;
-    private static final float RELEASE_DAMPING = 0.5f;
-    private static final float RELEASE_STIFFNESS = 300.0f;
-    // Matches Kyant0/AndroidLiquidGlass LiquidButton.kt (maxOffset = minDimension, initialDerivative = 0.05f).
-    private static final float DRAG_RESPONSE = 0.05f;
-    private static final float MAX_REACH_FRACTION = 1.0f;
-    private static final float DRAG_SCALE_DP = 4.0f;
+    private static final float RELEASE_DAMPING = 0.62f;
+    private static final float RELEASE_STIFFNESS = 340.0f;
+    // Subtle Apple-style tactile finger-following micro-movement with minimal stretch.
+    private static final float DRAG_RESPONSE = 0.055f;
+    private static final float MAX_REACH_FRACTION = 0.08f;
+    private static final float MAX_REACH_DP = 2.4f;
+    private static final float DRAG_SCALE_DP = 1.4f;
+    private static final float MAX_DRAG_STRETCH = 0.018f;
     private static final float MIN_RELATIVE_STRETCH = 0.0f;
     private static final float SQUASH_FACTOR = 0.0f;
 
@@ -154,26 +156,24 @@ final class GlassButtonInteraction {
         float dy = currentDy();
         float p = this.press.value();
 
-        float maxOffset = minDim * MAX_REACH_FRACTION;
+        float maxOffset = Math.min(minDim * MAX_REACH_FRACTION, MAX_REACH_DP * density);
         float leanX = maxOffset > 0.0f ? maxOffset * (float) Math.tanh(DRAG_RESPONSE * dx / maxOffset) : 0.0f;
         float leanY = maxOffset > 0.0f ? maxOffset * (float) Math.tanh(DRAG_RESPONSE * dy / maxOffset) : 0.0f;
 
         float growth = Math.max(DRAG_SCALE_DP * density, minDim * MIN_RELATIVE_STRETCH);
-        float baseScale = 1.0f + (growth / h) * p;
-        float maxDragScale = growth / h;
+        float baseScale = 1.0f + Math.min(0.035f, growth / h) * p;
 
         float dist = (float) Math.hypot(dx, dy);
-        float alongX = dist > 0.0f ? (dx * dx) / dist : 0.0f;
-        float alongY = dist > 0.0f ? (dy * dy) / dist : 0.0f;
+        float stretchNorm = dist > 0.0f ? (float) Math.tanh(dist / (maxDim * 2.8f)) : 0.0f;
         float stretchX = dist > 0.0f
-                ? maxDragScale * Math.abs((dx / dist) * dx / maxDim) * Math.min(1.0f, w / h)
+                ? MAX_DRAG_STRETCH * stretchNorm * Math.abs(dx / dist) * Math.min(1.0f, w / h)
                 : 0.0f;
         float stretchY = dist > 0.0f
-                ? maxDragScale * Math.abs((dy / dist) * dy / maxDim) * Math.min(1.0f, h / w)
+                ? MAX_DRAG_STRETCH * stretchNorm * Math.abs(dy / dist) * Math.min(1.0f, h / w)
                 : 0.0f;
 
-        float scaleX = clamp(baseScale + stretchX - stretchY * SQUASH_FACTOR, 0.90f, 1.28f);
-        float scaleY = clamp(baseScale + stretchY - stretchX * SQUASH_FACTOR, 0.90f, 1.28f);
+        float scaleX = clamp(baseScale + stretchX - stretchY * SQUASH_FACTOR, 0.98f, 1.055f);
+        float scaleY = clamp(baseScale + stretchY - stretchX * SQUASH_FACTOR, 0.98f, 1.055f);
 
         float cx = baseRect.centerX() + leanX;
         float cy = baseRect.centerY() + leanY;

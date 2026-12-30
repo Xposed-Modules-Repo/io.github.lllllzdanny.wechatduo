@@ -17,13 +17,16 @@ import java.lang.ref.WeakReference;
  */
 final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
     private static final float BAR_GROWTH_DP = 10.0f;
-    private static final float PRESSED_SCALE = 1.32f;
+    private static final float PRESSED_SCALE = 1.44f;
     private static final float SETTLE_FRACTION = 0.08f;
     private static final float STRETCH_LIMIT = 0.14f;
+    private static final float PILL_FOLLOW_MAX_X_DP = 2.2f;
+    private static final float PILL_FOLLOW_MAX_Y_DP = 1.2f;
 
     private final float mDensity;
     private final int mTouchSlop;
     private float mDownX;
+    private float mDownY;
     private boolean mDragging;
     private final WeakReference<View> mDropletRef;
     private boolean mFrameScheduled;
@@ -32,6 +35,8 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
     private long mLastSampleMs;
     private float mLastSampleValue;
     private float mLastX;
+    private float mLastY;
+    private float mDragPullX;
     private boolean mReleasePending;
     private int mSelectionAtDown;
     private WeakReference<ViewGroup> mTabRowRef;
@@ -51,6 +56,8 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
     private final Spring mPress = new Spring(1.0f, 380.0f, 0.002f, 0.0f);
     private final Spring mScaleX = new Spring(0.82f, 240.0f, 0.001f, 1.0f);
     private final Spring mScaleY = new Spring(0.82f, 240.0f, 0.001f, 1.0f);
+    private final Spring mPillOffsetX = new Spring(0.70f, 320.0f, 0.05f, 0.0f);
+    private final Spring mPillOffsetY = new Spring(0.70f, 320.0f, 0.05f, 0.0f);
 
     private static float clamp(float f, float f2, float f3) {
         return BarDragMath.clamp(f, f2, f3);
@@ -118,6 +125,9 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
         mPress.snapTo(0.0f);
         mScaleX.snapTo(1.0f);
         mScaleY.snapTo(1.0f);
+        mDragPullX = 0.0f;
+        mPillOffsetX.snapTo(0.0f);
+        mPillOffsetY.snapTo(0.0f);
         apply();
     }
 
@@ -133,6 +143,9 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
                 mPress.snapTo(0.0f);
                 mScaleX.snapTo(1.0f);
                 mScaleY.snapTo(1.0f);
+                mDragPullX = 0.0f;
+                mPillOffsetX.snapTo(0.0f);
+                mPillOffsetY.snapTo(0.0f);
                 apply();
                 return;
             }
@@ -156,7 +169,10 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
             if (!overPill(event)) return false;
             mPointerId = event.getPointerId(0);
             mDownX = event.getX();
+            mDownY = event.getY();
             mLastX = mDownX;
+            mLastY = mDownY;
+            mDragPullX = 0.0f;
             mGestureStartValue = mValue.target();
             mSelectionAtDown = mSelectedIndex >= 0 ? mSelectedIndex : TabBarBridge.selectedIndex(mTabRowRef.get());
             mDestinationIndex = mSelectionAtDown;
@@ -178,10 +194,14 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
                 int index = event.findPointerIndex(mPointerId);
                 if (index >= 0) {
                     float x = event.getX(index);
+                    float y = event.getY(index);
+                    float stepX = x - mLastX;
                     mLastX = x;
+                    mLastY = y;
                     if (!mDragging && Math.abs(x - mDownX) > mTouchSlop) {
                         mDragging = true;
                     }
+                    updatePillFollow(x, y, stepX);
                     animateToTouch(x, mDragging);
                 }
                 return true;
@@ -209,9 +229,37 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
             return;
         }
         float x = event.getX(next);
+        float y = event.getY(next);
         mLastX = x;
+        mLastY = y;
         mPointerId = event.getPointerId(next);
         animateToTouch(x, mDragging);
+    }
+
+    private void updatePillFollow(float x, float y, float stepX) {
+        LiquidGlassHostLayout host = mHostRef.get();
+        if (host == null) return;
+        float pillLeft = host.getPaddingLeft();
+        float pillRight = host.getWidth() - host.getPaddingRight();
+        float barSpan = Math.max(1.0f, pillRight - pillLeft);
+        float maxX = PILL_FOLLOW_MAX_X_DP * mDensity;
+        float maxY = PILL_FOLLOW_MAX_Y_DP * mDensity;
+        // 1:1 linear full-bar horizontal follow so travel spans the entire bar width
+        // without saturating halfway; gentle rubber-band only past the far edges.
+        float dx = x - mDownX;
+        float frac = dx / barSpan;
+        float targetX;
+        if (Math.abs(frac) <= 1.0f) {
+            targetX = frac * maxX;
+        } else {
+            float extra = Math.abs(frac) - 1.0f;
+            targetX = Math.signum(frac) * (maxX + maxX * 0.30f * (float) Math.tanh(extra * 1.5f));
+        }
+        float dy = y - mDownY;
+        float targetY = maxY * (float) Math.tanh(dy / (80.0f * mDensity));
+        // Track directly while finger is down for instant responsiveness; spring back on release.
+        mPillOffsetX.snapTo(targetX);
+        mPillOffsetY.snapTo(targetY);
     }
 
     /**
@@ -261,6 +309,9 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
         }
         mPointerId = -1;
         mDragging = false;
+        mDragPullX = 0.0f;
+        mPillOffsetX.animateTo(0.0f);
+        mPillOffsetY.animateTo(0.0f);
         mDestinationIndex = target;
         mValue.animateTo(target);
         mVelocity.animateTo(0.0f);
@@ -326,12 +377,14 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
         boolean valueActive = mValue.update(dt);
         sampleVelocity();
         boolean active = valueActive | mVelocity.update(dt) | mPress.update(dt)
-                | mScaleX.update(dt) | mScaleY.update(dt);
+                | mScaleX.update(dt) | mScaleY.update(dt)
+                | mPillOffsetX.update(dt) | mPillOffsetY.update(dt);
         apply();
         maybeFinishRelease();
         if (active || mPress.isRunning() || mScaleX.isRunning() || mScaleY.isRunning()
-                || mValue.isRunning() || mVelocity.isRunning() || mReleasePending
-                || mPointerId != -1) {
+                || mValue.isRunning() || mVelocity.isRunning()
+                || mPillOffsetX.isRunning() || mPillOffsetY.isRunning()
+                || mReleasePending || mPointerId != -1) {
             mFrameScheduled = true;
             Choreographer.getInstance().postFrameCallback(new DropletDragController$$ExternalSyntheticLambda0(this));
         }
@@ -377,11 +430,14 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
         float width = host != null ? host.getWidth() - host.getPaddingLeft() - host.getPaddingRight()
                 : pill != null ? pill.getWidth() : 0f;
         float scale = width > 0f ? 1f + BAR_GROWTH_DP * mDensity * press / width : 1f;
-        if (host != null) host.setPillTransform(scale, 0f);
+        float offsetX = mPillOffsetX.value();
+        float offsetY = mPillOffsetY.value();
+        if (host != null) host.setPillTransform(scale, offsetX, offsetY);
         if (pill != null) {
             pill.setScaleX(scale);
             pill.setScaleY(scale);
-            pill.setTranslationX(0f);
+            pill.setTranslationX(offsetX);
+            pill.setTranslationY(offsetY);
         }
         if (indicator == null || tabRow == null || host == null || TabBarBridge.tabCount(tabRow) == 0) {
             if (host != null) host.setSlider(-1);
@@ -399,7 +455,8 @@ final class DropletDragController implements LiquidGlassHostLayout.DragHandler {
         int highlight = BarDragMath.majorityIndex(center, indicatorW, host.getWidth(),
                 host.getPaddingLeft(), host.getPaddingRight(), host.indicatorInset(), count, fallback);
         host.setSlider(highlight);
-        indicator.setTranslationX(center - indicatorW * 0.5f - host.getPaddingLeft());
+        indicator.setTranslationX(center - indicatorW * 0.5f - host.getPaddingLeft() + offsetX);
+        indicator.setTranslationY(offsetY);
         // Symmetric speed-based stretch (identical left-to-right and right-to-left)
         float speed = Math.abs(mVelocity.value()) / 10f;
         float stretchX = clamp(0.45f * speed, 0f, STRETCH_LIMIT);

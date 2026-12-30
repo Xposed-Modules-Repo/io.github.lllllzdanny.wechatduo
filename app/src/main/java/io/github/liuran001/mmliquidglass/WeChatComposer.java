@@ -597,7 +597,7 @@ final class WeChatComposer extends Drawable {
             } else if (hitSlop(this.emojiRect, x, y, slop)) {
                 targetFx = this.emojiFx;
                 targetRect = this.emojiRect;
-            } else if (this.voiceMode && hitSlop(this.pillRect, x, y, slop)) {
+            } else if (hitSlop(this.pillRect, x, y, slop)) {
                 targetFx = this.recordFx;
                 targetRect = this.pillRect;
             }
@@ -1177,6 +1177,16 @@ final class WeChatComposer extends Drawable {
             this.expandRect.setEmpty();
         }
 
+        this.recordFx.computeTransform(this.pillRect, this.density, this.txPillRect, this.txVec, this.litPill);
+        float pillLeanX = this.txVec[0];
+        float pillLeanY = this.txVec[1];
+        if (record.getVisibility() == View.VISIBLE) {
+            applyRecordTransform(circleCenterY, this.txVec);
+        } else {
+            if (this.record.getScaleX() != 1.0f) this.record.setScaleX(1.0f);
+            if (this.record.getScaleY() != 1.0f) this.record.setScaleY(1.0f);
+        }
+
         this.emojiFx.computeTransform(this.emojiRect, this.density, this.txEmojiRect, this.txVec, this.litEmoji);
         float bubble = morph.emojiScale();
         if (emojiFx.dragReach(density) > 0f) bubble = 1f;
@@ -1188,28 +1198,26 @@ final class WeChatComposer extends Drawable {
         txVec[2] *= iconScale;
         txVec[3] *= iconScale;
         float slide = morph.iconOffsetDp() * density;
-        applyViewTransform(emoji, emojiTargetCenter + slide, circleCenterY, txVec);
-        if (record.getVisibility() == View.VISIBLE) {
-            this.recordFx.computeTransform(this.pillRect, this.density, this.txPillRect, this.txVec, this.litPill);
-            applyRecordTransform(circleCenterY, this.txVec);
-        } else {
-            this.txPillRect.set(this.pillRect);
-            this.litPill[0] = this.pillRect.centerX();
-            this.litPill[1] = this.pillRect.centerY();
-            if (this.record.getScaleX() != 1.0f) this.record.setScaleX(1.0f);
-            if (this.record.getScaleY() != 1.0f) this.record.setScaleY(1.0f);
-        }
+        float emojiFollowX = !this.voiceMode ? pillLeanX : 0.0f;
+        float emojiFollowY = !this.voiceMode ? pillLeanY : 0.0f;
+        applyViewTransform(emoji, emojiTargetCenter + slide + emojiFollowX, circleCenterY + emojiFollowY, txVec);
 
-        // Vertically center single-line editor field & record button cleanly inside pillRect.
+        // Vertically center single-line editor field & follow pill micro-drag cleanly.
         if (!this.voiceMode && this.field.getHeight() > 0 && ViewGeom.drawingPositionIn(this.field, this.row, this.origin)) {
+            float[] origField = transforms.get(this.field);
+            float baseFieldTx = origField != null ? origField[0] : 0.0f;
+            float targetFieldTx = baseFieldTx + pillLeanX;
+            if (Math.abs(this.field.getTranslationX() - targetFieldTx) > 0.2f) {
+                this.field.setTranslationX(targetFieldTx);
+            }
             if (multiline) {
-                if (this.field.getTranslationY() != 0.0f) {
-                    this.field.setTranslationY(0.0f);
+                if (Math.abs(this.field.getTranslationY() - pillLeanY) > 0.2f) {
+                    this.field.setTranslationY(pillLeanY);
                 }
             } else {
                 float nativeFieldCenterY = (this.origin[1] - this.field.getTranslationY()) + this.field.getHeight() * 0.5f;
-                float dy = circleCenterY - nativeFieldCenterY;
-                if (Math.abs(this.field.getTranslationY() - dy) > 0.4f) {
+                float dy = (circleCenterY + pillLeanY) - nativeFieldCenterY;
+                if (Math.abs(this.field.getTranslationY() - dy) > 0.2f) {
                     this.field.setTranslationY(dy);
                 }
             }
