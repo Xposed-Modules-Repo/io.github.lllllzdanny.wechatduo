@@ -9,6 +9,21 @@
 </p>
 
 <p align="center">
+  <a href="https://ghfast.top/https://github.com/llllLzDanny/WeChatDuo/releases/latest/download/WeChatDuo-latest.apk">
+    <img src="https://img.shields.io/badge/CDN_%E5%8A%A0%E9%80%9F%E4%B8%8B%E8%BD%BD-Latest_APK-07C160?style=for-the-badge&logo=cloudflare&logoColor=white" alt="CDN 加速下载 Latest APK">
+  </a>
+  <a href="https://github.com/llllLzDanny/WeChatDuo/releases/latest/download/WeChatDuo-latest.apk">
+    <img src="https://img.shields.io/badge/GitHub_%E5%8E%9F%E9%93%BE%E4%B8%8B%E8%BD%BD-Latest_APK-24292F?style=for-the-badge&logo=github&logoColor=white" alt="GitHub 原链下载 Latest APK">
+  </a>
+  <a href="https://github.com/llllLzDanny/WeChatDuo/releases/latest">
+    <img src="https://img.shields.io/github/v/release/llllLzDanny/WeChatDuo?style=for-the-badge&logo=github&label=Release&color=1F6FEB" alt="Latest Release">
+  </a>
+  <a href="https://github.com/Xposed-Modules-Repo/io.github.lllllzdanny.wechatduo/releases/latest">
+    <img src="https://img.shields.io/badge/LSPosed_%E5%AE%98%E6%96%B9%E4%BB%93%E5%BA%93-WeChatDuo-6E40C9?style=for-the-badge&logo=android&logoColor=white" alt="LSPosed 官方仓库">
+  </a>
+</p>
+
+<p align="center">
   基于 <a href="https://github.com/AieXile/WeChat_LiquidGlass">AieXile/WeChat_LiquidGlass</a> 二次开发，由 <a href="https://github.com/llllLzDanny">llllLzDanny</a> 持续维护，专为微信打造 iOS Liquid Glass 风格视觉与交互体验。
 </p>
 
@@ -48,6 +63,17 @@
 | **消息长按菜单 & 首页「+」菜单** | 常规实色弹窗，长按滑动易错位 | 液态玻璃 / 实时磨砂背景，长按时锁定列表滚动防错位 |
 | **通讯录分组** | 灰色底分组栏 | 纯白底分组栏 + iOS 风格分组分割线 |
 | **深色 / 浅色模式** | 各自独立配色 | 全模块自动跟随系统与微信深浅色主题切换玻璃底色、高光与阴影 |
+
+## 下载最新版本（Latest）
+
+以下链接均自动指向最新正式版，点击即可直接获取：
+
+| 下载通道 | 适用网络 | 直达链接 |
+|---|---|---|
+| **CDN 加速直链** | 国内网络推荐（免代理高速下载） | [⬇️ 直接下载最新 APK（CDN）](https://ghfast.top/https://github.com/llllLzDanny/WeChatDuo/releases/latest/download/WeChatDuo-latest.apk) |
+| **GitHub 原链直链** | 海外 / 代理网络 | [⬇️ 直接下载最新 APK（GitHub）](https://github.com/llllLzDanny/WeChatDuo/releases/latest/download/WeChatDuo-latest.apk) |
+| **GitHub Releases** | 查看完整更新日志与历史版本 | [📦 前往 Latest Release 页面](https://github.com/llllLzDanny/WeChatDuo/releases/latest) |
+| **LSPosed 官方模块仓库** | 在 LSPosed 管理器内直接检索与更新 | [🧩 查看 LSPosed 仓库发布页](https://github.com/Xposed-Modules-Repo/io.github.lllllzdanny.wechatduo/releases/latest) |
 
 ## 安装与使用
 
