@@ -9,16 +9,6 @@
 </p>
 
 <p align="center">
-  <a href="https://gh-proxy.com/https://github.com/llllLzDanny/WeChatDuo/releases/latest/download/WeChatDuo-latest.apk"><strong>⬇️ CDN 加速下载（Latest）</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/llllLzDanny/WeChatDuo/releases/latest/download/WeChatDuo-latest.apk"><strong>⬇️ GitHub 原链下载（Latest）</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/llllLzDanny/WeChatDuo/releases/latest"><strong>📦 Release 页面</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/Xposed-Modules-Repo/io.github.lllllzdanny.wechatduo/releases/latest"><strong>🧩 LSPosed 仓库</strong></a>
-</p>
-
-<p align="center">
   基于 <a href="https://github.com/AieXile/WeChat_LiquidGlass">AieXile/WeChat_LiquidGlass</a> 二次开发，由 <a href="https://github.com/llllLzDanny">llllLzDanny</a> 持续维护，专为微信打造 iOS Liquid Glass 风格视觉与交互体验。
 </p>
 
@@ -65,10 +55,10 @@
 
 | 下载通道 | 适用网络 | 直达链接 |
 |---|---|---|
-| **CDN 加速直链** | 国内网络推荐（免代理高速下载） | [⬇️ 直接下载最新 APK（CDN）](https://gh-proxy.com/https://github.com/llllLzDanny/WeChatDuo/releases/latest/download/WeChatDuo-latest.apk) |
-| **GitHub 原链直链** | 海外 / 代理网络 | [⬇️ 直接下载最新 APK（GitHub）](https://github.com/llllLzDanny/WeChatDuo/releases/latest/download/WeChatDuo-latest.apk) |
-| **GitHub Releases** | 查看完整更新日志与历史版本 | [📦 前往 Latest Release 页面](https://github.com/llllLzDanny/WeChatDuo/releases/latest) |
-| **LSPosed 官方模块仓库** | 在 LSPosed 管理器内直接检索与更新 | [🧩 查看 LSPosed 仓库发布页](https://github.com/Xposed-Modules-Repo/io.github.lllllzdanny.wechatduo/releases/latest) |
+| **CDN 加速直链** | 国内网络推荐（免代理高速下载） | [直接下载最新 APK（CDN）](https://gh-proxy.com/https://github.com/llllLzDanny/WeChatDuo/releases/latest/download/WeChatDuo-latest.apk) |
+| **GitHub 原链直链** | 海外 / 代理网络 | [直接下载最新 APK（GitHub）](https://github.com/llllLzDanny/WeChatDuo/releases/latest/download/WeChatDuo-latest.apk) |
+| **GitHub Releases** | 查看完整更新日志与历史版本 | [前往 Latest Release 页面](https://github.com/llllLzDanny/WeChatDuo/releases/latest) |
+| **LSPosed 官方模块仓库** | 在 LSPosed 管理器内直接检索与更新 | [查看 LSPosed 仓库发布页](https://github.com/Xposed-Modules-Repo/io.github.lllllzdanny.wechatduo/releases/latest) |
 
 ## 安装与使用
 
