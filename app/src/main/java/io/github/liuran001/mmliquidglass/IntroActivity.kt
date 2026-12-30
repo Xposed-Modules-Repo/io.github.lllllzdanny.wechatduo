@@ -2,9 +2,11 @@ package io.github.liuran001.mmliquidglass
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,7 +32,9 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -288,6 +293,15 @@ class IntroActivity : ComponentActivity() {
         DuoSettingsStore.load(this)
         DuoFrameworkState.observe()
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        } else if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
         setContent {
@@ -326,6 +340,9 @@ private fun IntroScreen() {
         topBar = {
             FrostedTopBar {
                 TopAppBar(
+                    modifier = Modifier.windowInsetsPadding(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal),
+                    ),
                     title = "WeChatDuo",
                     subtitle = "微信专属液态玻璃",
                     largeTitle = "概览",
@@ -337,12 +354,19 @@ private fun IntroScreen() {
                 )
             }
         },
-        contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal),
+        contentWindowInsets = WindowInsets.systemBars
+            .union(WindowInsets.displayCutout)
+            .only(WindowInsetsSides.Horizontal),
     ) { inner ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
+                .windowInsetsPadding(
+                    WindowInsets.systemBars
+                        .union(WindowInsets.displayCutout)
+                        .only(WindowInsetsSides.Horizontal),
+                )
                 .navigationBarsPadding(),
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -761,7 +785,7 @@ private fun UpdateCard() {
                 Column(Modifier.weight(1f)) {
                     Text("自动检查更新", color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(2.dp))
-                    Text("每次打开模块时自动检查 GitHub 新版本", color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
+                    Text("每次打开模块时自动检查 ${ReleaseCheck.sourceLabel(DuoSettingsStore.updateSource)} 新版本", color = colors.onSurfaceVariantSummary, fontSize = 12.sp)
                 }
                 Spacer(Modifier.width(12.dp))
                 Switch(
@@ -783,7 +807,7 @@ private fun UpdateCard() {
                     Spacer(Modifier.height(2.dp))
                     Text(
                         if (DuoSettingsStore.updateSource == ReleaseCheck.SOURCE_CDN)
-                            "CDN 加速源 · 国内高速下载"
+                            "CDN 加速源（gh-proxy.com）· 国内高速下载"
                         else
                             "GitHub · 官方直连（默认）",
                         color = colors.onSurfaceVariantSummary,
@@ -810,7 +834,7 @@ private fun UpdateCard() {
                     Spacer(Modifier.height(2.dp))
                     Text(
                         when {
-                            checking -> "正在连接 GitHub 检查最新版本…"
+                            checking -> "正在连接 ${ReleaseCheck.sourceLabel(DuoSettingsStore.updateSource)} 检查最新版本…"
                             tag != null -> "发现新版本 $tag · 点击查看并下载"
                             else -> "当前版本 v${BuildConfig.VERSION_NAME}"
                         },
@@ -863,7 +887,7 @@ private fun openUpdateSourcePicker(context: Context, dark: Boolean) {
     }
 
     addOption("GitHub（默认）", "直接从 GitHub Releases 检查并下载安装包", ReleaseCheck.SOURCE_GITHUB)
-    addOption("CDN 加速源", "通过国内 CDN 代理加速检查与 APK 下载", ReleaseCheck.SOURCE_CDN)
+    addOption("CDN 加速源", "通过 gh-proxy.com 代理加速检查与 APK 下载", ReleaseCheck.SOURCE_CDN)
     dialog.button("取消", false, null)
     dialog.show()
 }

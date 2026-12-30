@@ -24,7 +24,7 @@ final class ReleaseCheck {
 
     static final int SOURCE_GITHUB = 0;
     static final int SOURCE_CDN = 1;
-    private static final String CDN_PREFIX = "https://ghfast.top/";
+    private static final String CDN_PREFIX = "https://gh-proxy.com/";
     private static final String REPOSITORY = "llllLzDanny/" + SettingsActivity.PROJECT;
     static final String PAGE = "https://github.com/" + REPOSITORY + "/releases/latest";
     private static final String API = "https://api.github.com/repos/" + REPOSITORY + "/releases/latest";
@@ -102,6 +102,8 @@ final class ReleaseCheck {
         long now = System.currentTimeMillis();
         long age = now - cache(app).getLong("attempt", 0);
         if (!manual && !bypassThrottle && age >= 0 && age < 6 * 60 * 60 * 1000L) return;
+        final int source = getUpdateSource(app);
+        final String src = sourceLabel(source);
         checking = true;
         manualPending = manual;
         cache(app).edit().putLong("attempt", now).apply();
@@ -109,9 +111,9 @@ final class ReleaseCheck {
         WORKER.execute(() -> {
             String error;
             try {
-                error = fetch(app);
+                error = fetch(app, source);
             } catch (Exception e) {
-                error = "未能连接 GitHub，请检查网络后重试。";
+                error = "未能连接 " + src + "，请检查网络后重试。";
             }
             String result = error;
             MAIN.post(() -> {
@@ -132,15 +134,16 @@ final class ReleaseCheck {
         String title = error != null ? "检查更新失败" : tag == null ? "已是最新版本" : "发现新版本 " + tag;
         GlassDialog dialog = new GlassDialog(context, dark, title);
         String detail;
+        int source = getUpdateSource(context);
+        String src = sourceLabel(source);
         if (error != null) {
             detail = error;
         } else if (tag == null) {
-            detail = "当前版本（v" + BuildConfig.VERSION_NAME + "）已是最新正式版。";
+            detail = "当前版本（v" + BuildConfig.VERSION_NAME + "）已是最新正式版。\n\n当前更新源：" + src;
         } else {
-            String src = sourceLabel(getUpdateSource(context));
             String bodyText = (notes != null && !notes.trim().isEmpty())
                     ? notes.trim()
-                    : "GitHub 已发布新正式版 " + tag + "，是否立即下载安装包？";
+                    : src + " 已检测到新正式版 " + tag + "，是否立即下载安装包？";
             detail = bodyText + "\n\n当前下载源：" + src;
         }
         android.widget.TextView body = dialog.label(detail, 14, dialog.muted);
@@ -152,7 +155,8 @@ final class ReleaseCheck {
             dialog.button("立即下载", true, () -> openUrl(context, url != null && !url.isEmpty() ? url : downloadUrl(context)));
         } else {
             dialog.button("关闭", false, null);
-            dialog.button("前往 GitHub", true, () -> openUrl(context, applySourceUrl(context, PAGE)));
+            String pageBtn = source == SOURCE_CDN ? "前往 CDN 发布页" : "前往 GitHub";
+            dialog.button(pageBtn, true, () -> openUrl(context, applySourceUrl(context, PAGE)));
         }
         dialog.show();
     }
@@ -165,8 +169,9 @@ final class ReleaseCheck {
         }
     }
 
-    private static String fetch(Context app) throws Exception {
-        String endpoint = getUpdateSource(app) == SOURCE_CDN ? (CDN_PREFIX + API) : API;
+    private static String fetch(Context app, int source) throws Exception {
+        String src = sourceLabel(source);
+        String endpoint = source == SOURCE_CDN ? (CDN_PREFIX + API) : API;
         HttpsURLConnection connection = (HttpsURLConnection) new URL(endpoint).openConnection();
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(6000);
@@ -176,9 +181,9 @@ final class ReleaseCheck {
         connection.setRequestProperty("User-Agent", "WeChatDuo-Android");
         try {
             int status = connection.getResponseCode();
-            if (status == 404) return "未找到公开正式版。若仓库为私有，请登录 GitHub 后查看。";
-            if (status == 403 || status == 429) return "GitHub 暂时限制了请求，请稍后重试。";
-            if (status != 200) return "GitHub 暂时不可用（HTTP " + status + "）。";
+            if (status == 404) return src + " 未找到公开正式版，请稍后重试。";
+            if (status == 403 || status == 429) return src + " 暂时限制了请求，请稍后重试。";
+            if (status != 200) return src + " 暂时不可用（HTTP " + status + "）。";
             try (InputStream stream = connection.getInputStream()) {
                 ByteArrayOutputStream bytes = new ByteArrayOutputStream();
                 byte[] buf = new byte[8192];
@@ -190,8 +195,9 @@ final class ReleaseCheck {
                 JSONObject json = new JSONObject(bytes.toString("UTF-8"));
                 String tag = json.optString("tag_name");
                 if (json.optBoolean("draft") || json.optBoolean("prerelease") || !ReleaseVersion.valid(tag))
-                    return "无法识别 GitHub 正式版标签。";
+                    return "无法识别 " + src + " 返回的正式版标签。";
                 String apkUrl = "";
+                String fallbackApkUrl = "";
                 JSONArray assets = json.optJSONArray("assets");
                 if (assets != null) {
                     for (int i = 0; i < assets.length(); i++) {
@@ -200,11 +206,16 @@ final class ReleaseCheck {
                         String name = asset.optString("name", "");
                         String dl = asset.optString("browser_download_url", "");
                         if (name.endsWith(".apk") && !dl.isEmpty()) {
-                            apkUrl = dl;
-                            break;
+                            if (name.equals("WeChatDuo-latest.apk")) {
+                                fallbackApkUrl = dl;
+                            } else {
+                                apkUrl = dl;
+                                break;
+                            }
                         }
                     }
                 }
+                if (apkUrl.isEmpty()) apkUrl = fallbackApkUrl;
                 if (apkUrl.isEmpty()) apkUrl = json.optString("html_url", PAGE);
                 String notes = json.optString("body", "");
                 cache(app).edit()
