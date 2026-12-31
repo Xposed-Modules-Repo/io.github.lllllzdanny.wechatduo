@@ -286,7 +286,18 @@ final class WeChatComposer extends Drawable {
     private int lastPanelStyleH;
     private boolean lastPanelStyleNight;
     private int lastMsgChildCount = -1;
+    private int lastAdapterItemCount = -1;
     private int lastNudgedMaxBottom = Integer.MIN_VALUE;
+    private boolean userReadingHistory;
+    private boolean hadNonEmptyEditorText;
+    private long userSentUntilMs;
+    private long pendingBottomRevealUntilMs;
+    private static java.lang.reflect.Method rvGetAdapter;
+    private static java.lang.reflect.Method rvGetItemCount;
+    private static java.lang.reflect.Method rvScrollOffset;
+    private static java.lang.reflect.Method rvScrollExtent;
+    private static java.lang.reflect.Method rvScrollRange;
+    private static boolean rvReflectAttempted;
     private final Runnable syncEditorLinesRunnable = new Runnable() {
         @Override
         public void run() {
@@ -690,6 +701,17 @@ final class WeChatComposer extends Drawable {
                 }
             }
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (action == MotionEvent.ACTION_UP) {
+                    long now = SystemClock.uptimeMillis();
+                    if (activeTouchFx == sendFx) {
+                        this.userSentUntilMs = now + 2500L;
+                        this.userReadingHistory = false;
+                        this.pendingBottomRevealUntilMs = now + 800L;
+                        this.lastNudgedMaxBottom = Integer.MIN_VALUE;
+                    } else if (activeTouchFx == recordFx && this.voiceMode) {
+                        this.userSentUntilMs = now + 2500L;
+                    }
+                }
                 this.activeTouchFx = null;
                 this.activeTouchRect = null;
             }
@@ -720,10 +742,16 @@ final class WeChatComposer extends Drawable {
         }
         if (this.editor != null && this.editorTextWatcher == null) {
             this.lastEditorLineCount = this.editor.getLineCount();
+            this.hadNonEmptyEditorText = this.editor.length() > 0;
             this.editorTextWatcher = new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
                 @Override public void afterTextChanged(Editable s) {
+                    boolean nonEmpty = s != null && s.length() > 0;
+                    if (hadNonEmptyEditorText && !nonEmpty) {
+                        userSentUntilMs = SystemClock.uptimeMillis() + 2500L;
+                    }
+                    hadNonEmptyEditorText = nonEmpty;
                     onEditorTextChanged();
                 }
             };
@@ -1518,9 +1546,14 @@ final class WeChatComposer extends Drawable {
         long now = SystemClock.uptimeMillis();
         boolean focused = this.row.hasWindowFocus();
         if (focused && !this.lastWindowFocused) {
-            // Returning from a popup (e.g. voice-to-text cancel): guard briefly against
-            // any upward kick while the popup's IME finishes closing.
+            // Returning from a popup or another app: guard briefly against any upward kick
+            // while IME settles, and re-check latest message visibility if user wasn't
+            // scrolled up reading history.
             this.focusReturnDeadlineMs = now + 260L;
+            if (!this.userReadingHistory) {
+                this.pendingBottomRevealUntilMs = Math.max(this.pendingBottomRevealUntilMs, now + 700L);
+                this.lastNudgedMaxBottom = Integer.MIN_VALUE;
+            }
         }
         this.lastWindowFocused = focused;
 
@@ -1668,10 +1701,44 @@ final class WeChatComposer extends Drawable {
                 }
             }
             int msgCount = messageList.getChildCount();
-            if (!heightTransitioning && (pendingNudgeAfterSettle || msgCount != lastMsgChildCount)) {
+            int itemCount = adapterItemCount();
+            boolean newMessageArrived = (itemCount >= 0 && lastAdapterItemCount >= 0 && itemCount > lastAdapterItemCount)
+                    || (itemCount < 0 && lastMsgChildCount >= 0 && msgCount > lastMsgChildCount);
+            if (itemCount >= 0) lastAdapterItemCount = itemCount;
+            lastMsgChildCount = msgCount;
+
+            // Update manual history-scroll state: once user scrolls up ~1 page, do not
+            // auto-push incoming messages until they send a message or scroll back down.
+            int distFromBottom = distanceFromBottom();
+            int pageH = messageList.getHeight();
+            if (distFromBottom >= 0 && pageH > 0) {
+                int historyThreshold = Math.round(pageH * 0.85f);
+                if (distFromBottom >= historyThreshold) {
+                    userReadingHistory = true;
+                } else if (distFromBottom <= Math.round(48f * density) && !messageList.canScrollVertically(1)) {
+                    userReadingHistory = false;
+                }
+            }
+
+            boolean forceForSend = newMessageArrived && now < userSentUntilMs;
+            if (forceForSend) {
+                userReadingHistory = false;
+                pendingBottomRevealUntilMs = Math.max(pendingBottomRevealUntilMs, now + 700L);
+                lastNudgedMaxBottom = Integer.MIN_VALUE;
+            } else if (newMessageArrived && !userReadingHistory) {
+                pendingBottomRevealUntilMs = Math.max(pendingBottomRevealUntilMs, now + 650L);
+                lastNudgedMaxBottom = Integer.MIN_VALUE;
+            }
+
+            boolean revealActive = pendingBottomRevealUntilMs > 0L && now <= pendingBottomRevealUntilMs;
+            if (pendingBottomRevealUntilMs > 0L && now > pendingBottomRevealUntilMs) {
+                pendingBottomRevealUntilMs = 0L;
+            }
+
+            if (!heightTransitioning && (pendingNudgeAfterSettle || revealActive)) {
                 pendingNudgeAfterSettle = false;
-                lastMsgChildCount = msgCount;
-                ensureLatestMessageAboveBar(barTopInWin);
+                boolean force = now < userSentUntilMs;
+                ensureLatestMessageAboveBar(barTopInWin, force);
             }
         } else if (viewport != null && !viewportInitialized) {
             int below = hasVisiblePanelContent() ? Math.min(footer.getTop() + row.getHeight(), bottom) : bottom;
@@ -1697,13 +1764,64 @@ final class WeChatComposer extends Drawable {
         }
     }
 
-    private void ensureLatestMessageAboveBar(int barTopInWin) {
+    private void ensureRvReflection() {
+        if (rvReflectAttempted || messageList == null) return;
+        rvReflectAttempted = true;
+        try {
+            Class<?> cls = messageList.getClass();
+            rvGetAdapter = cls.getMethod("getAdapter");
+            rvScrollOffset = cls.getMethod("computeVerticalScrollOffset");
+            rvScrollExtent = cls.getMethod("computeVerticalScrollExtent");
+            rvScrollRange = cls.getMethod("computeVerticalScrollRange");
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private int adapterItemCount() {
+        if (messageList == null) return -1;
+        ensureRvReflection();
+        if (rvGetAdapter == null) return -1;
+        try {
+            Object adapter = rvGetAdapter.invoke(messageList);
+            if (adapter == null) return -1;
+            if (rvGetItemCount == null || !rvGetItemCount.getDeclaringClass().isInstance(adapter)) {
+                rvGetItemCount = adapter.getClass().getMethod("getItemCount");
+            }
+            Object count = rvGetItemCount.invoke(adapter);
+            return count instanceof Integer ? (Integer) count : -1;
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    private int distanceFromBottom() {
+        if (messageList == null) return -1;
+        ensureRvReflection();
+        if (rvScrollOffset == null || rvScrollExtent == null || rvScrollRange == null) return -1;
+        try {
+            int offset = (Integer) rvScrollOffset.invoke(messageList);
+            int extent = (Integer) rvScrollExtent.invoke(messageList);
+            int range = (Integer) rvScrollRange.invoke(messageList);
+            return Math.max(0, range - (offset + extent));
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    private void ensureLatestMessageAboveBar(int barTopInWin, boolean forceToBottom) {
         if (messageList == null || !messageList.isShown() || messageList.getChildCount() == 0) return;
-        // Only push up when already at the bottom (e.g. right after sending a message).
-        if (messageList.canScrollVertically(1)) {
-            lastNudgedMaxBottom = Integer.MIN_VALUE;
+        if (userReadingHistory && !forceToBottom) {
+            pendingBottomRevealUntilMs = 0L;
             return;
         }
+        int dist = distanceFromBottom();
+        int pageH = messageList.getHeight();
+        if (!forceToBottom && dist >= 0 && pageH > 0 && dist >= Math.round(pageH * 0.85f)) {
+            userReadingHistory = true;
+            pendingBottomRevealUntilMs = 0L;
+            return;
+        }
+
         View last = null;
         int maxBottom = Integer.MIN_VALUE;
         for (int i = messageList.getChildCount() - 1; i >= 0; i--) {
@@ -1717,9 +1835,29 @@ final class WeChatComposer extends Drawable {
             }
         }
         if (last == null) return;
+
         int desiredMaxBottom = barTopInWin - Math.round(6f * density);
         int excess = maxBottom - desiredMaxBottom;
-        if (excess > 2 && excess < Math.round(240f * density)) {
+
+        // If the chat has few messages that don't even reach the floating bar and
+        // there is nothing left to scroll below, leave its real spacing untouched.
+        if ((dist <= 0) && excess <= 2) {
+            lastNudgedMaxBottom = Integer.MIN_VALUE;
+            pendingBottomRevealUntilMs = 0L;
+            return;
+        }
+
+        if (dist > 0) {
+            // Scroll remaining distance to reveal newly arrived / sent messages that
+            // landed underneath or below the floating bar.
+            int step = Math.min(dist, Math.max(pageH, Math.round(320f * density)));
+            if (step > 0) {
+                messageList.scrollBy(0, step);
+            }
+            return;
+        }
+
+        if (excess > 2 && excess < Math.round(280f * density)) {
             if (maxBottom != lastNudgedMaxBottom) {
                 lastNudgedMaxBottom = maxBottom;
                 messageList.scrollBy(0, excess);
@@ -2101,6 +2239,12 @@ final class WeChatComposer extends Drawable {
         this.dropFloorBarTop = Float.NaN;
         this.lastClampNativeTop = Float.NaN;
         this.focusReturnDeadlineMs = 0L;
+        this.userReadingHistory = false;
+        this.userSentUntilMs = 0L;
+        this.pendingBottomRevealUntilMs = 0L;
+        this.lastAdapterItemCount = -1;
+        this.lastMsgChildCount = -1;
+        this.lastNudgedMaxBottom = Integer.MIN_VALUE;
         this.row.setTranslationY(this.baseRowTy);
         if (header != null) {
             header.restore();
