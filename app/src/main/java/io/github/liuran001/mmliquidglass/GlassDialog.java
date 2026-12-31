@@ -84,8 +84,16 @@ final class GlassDialog extends Dialog {
         super.show();
         Window window = getWindow();
         if (window != null) {
-            int width = getContext().getResources().getDisplayMetrics().widthPixels;
-            window.setLayout(Math.min(dp(420), width - dp(28)), -2);
+            android.util.DisplayMetrics dm = getContext().getResources().getDisplayMetrics();
+            int width = Math.min(dp(420), dm.widthPixels - dp(28));
+            window.setLayout(width, -2);
+            View decor = window.getDecorView();
+            decor.post(() -> {
+                int maxH = Math.round(dm.heightPixels * 0.80f);
+                if (decor.getHeight() > maxH) {
+                    window.setLayout(width, maxH);
+                }
+            });
         }
     }
 

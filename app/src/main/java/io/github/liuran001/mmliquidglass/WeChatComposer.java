@@ -266,7 +266,25 @@ final class WeChatComposer extends Drawable {
     private final int[] tmpListLoc = new int[2];
     private final int[] tmpRowLoc = new int[2];
     private final int[] tmpChildLoc = new int[2];
+    private final int[] tmpScrollLoc = new int[2];
+    private final int[] tmpPanelLoc = new int[2];
     private int lastBarTopInWin = Integer.MIN_VALUE;
+    private long lastBarMoveTimeMs;
+    private boolean pendingNudgeAfterSettle;
+    private float baseRowTy;
+    private boolean lastWindowFocused = true;
+    private long focusReturnDeadlineMs;
+    private boolean dropGuardActive;
+    private float dropFloorBarTop = Float.NaN;
+    private float lastClampNativeTop = Float.NaN;
+    private long lastClampNativeChangeMs;
+    private boolean viewportInitialized;
+    private int lastViewportRowH;
+    private int lastViewportTop;
+    private long lastPanelStyleMs;
+    private int lastPanelStyleW;
+    private int lastPanelStyleH;
+    private boolean lastPanelStyleNight;
     private int lastMsgChildCount = -1;
     private int lastNudgedMaxBottom = Integer.MIN_VALUE;
     private final Runnable syncEditorLinesRunnable = new Runnable() {
@@ -391,11 +409,13 @@ final class WeChatComposer extends Drawable {
             if (!GlassConfig.floatingChat) return;
             WeChatComposer weChatComposer = this.composer;
             if (weChatComposer != null) {
-                if (weChatComposer.row.isAttachedToWindow() && this.composer.row.isShown()) {
-                    this.composer.refresh();
+                if (weChatComposer.chatStillVisible()) {
+                    if (weChatComposer.row.isShown()) {
+                        weChatComposer.refresh();
+                    }
                     return;
                 } else {
-                    this.composer.restore();
+                    weChatComposer.restore();
                     this.composer = null;
                 }
             }
@@ -531,6 +551,7 @@ final class WeChatComposer extends Drawable {
         this.originalRowPadTop = row.getPaddingTop();
         this.originalRowPadBottom = row.getPaddingBottom();
         this.originalRowMinHeight = row.getMinimumHeight();
+        this.baseRowTy = row.getTranslationY();
 
         float f = row.getResources().getDisplayMetrics().density;
         this.density = f;
@@ -607,6 +628,7 @@ final class WeChatComposer extends Drawable {
         if (!this.styled || !this.row.isShown()) return;
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
+            this.focusReturnDeadlineMs = 0L;
             this.row.getLocationOnScreen(this.touchRowLoc);
             float x = event.getRawX() - this.touchRowLoc[0];
             float y = event.getRawY() - this.touchRowLoc[1];
@@ -817,11 +839,25 @@ final class WeChatComposer extends Drawable {
         }
     }
 
+    private boolean chatStillVisible() {
+        if (!this.row.isAttachedToWindow()) return false;
+        if (this.chatBackgroundRoot != null) {
+            return this.chatBackgroundRoot.isAttachedToWindow() && this.chatBackgroundRoot.isShown();
+        }
+        if (this.chatScrollLayout != null) {
+            return this.chatScrollLayout.isAttachedToWindow() && this.chatScrollLayout.isShown();
+        }
+        return this.row.isShown();
+    }
+
     private void refresh() {
         boolean recordVisible = this.record.getVisibility() == View.VISIBLE;
         boolean fieldVisible = this.field.getVisibility() == View.VISIBLE;
         if (this.row.isShown()) {
             if (!this.toggle.isShown() || !this.emoji.isShown()) {
+                if (chatStillVisible()) {
+                    return;
+                }
                 restore();
                 return;
             }
@@ -1040,6 +1076,7 @@ final class WeChatComposer extends Drawable {
             if (header != null) checkHeader = false;
         }
         updateSurfaces();
+        clampVerticalBounce();
         extendBackdrop();
         boolean recording = record.getVisibility() == View.VISIBLE;
         if (recording != (field.getVisibility() == View.VISIBLE) && recording != voiceMode) {
@@ -1471,6 +1508,100 @@ final class WeChatComposer extends Drawable {
         }
     }
 
+    /**
+     * Suppresses spurious upward kicks ("先上后下") and bottom overshoot bounces ("先下后上")
+     * when the keyboard, panel, or voice-to-text overlay dismisses — without adding any
+     * extra spring or floaty animation.
+     */
+    private void clampVerticalBounce() {
+        if (!this.styled || !this.row.isShown()) return;
+        long now = SystemClock.uptimeMillis();
+        boolean focused = this.row.hasWindowFocus();
+        if (focused && !this.lastWindowFocused) {
+            // Returning from a popup (e.g. voice-to-text cancel): guard briefly against
+            // any upward kick while the popup's IME finishes closing.
+            this.focusReturnDeadlineMs = now + 260L;
+        }
+        this.lastWindowFocused = focused;
+
+        boolean panelOpen = hasVisiblePanelContent();
+        int imeBottom = 0;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsets wi = this.row.getRootWindowInsets();
+            if (wi != null) imeBottom = wi.getInsets(WindowInsets.Type.ime()).bottom;
+        }
+        boolean editorFocused = this.editor != null && this.editor.hasFocus();
+        if (panelOpen || (editorFocused && imeBottom > 0 && now >= this.focusReturnDeadlineMs)) {
+            this.focusReturnDeadlineMs = 0L;
+        }
+
+        float appliedTy = this.row.getTranslationY() - this.baseRowTy;
+        this.row.getLocationInWindow(this.tmpRowLoc);
+        float nativeBarTop = this.tmpRowLoc[1] - appliedTy;
+        float footerTy = this.footer.getTranslationY();
+
+        boolean inFocusReturnGuard = now < this.focusReturnDeadlineMs && !panelOpen && !editorFocused;
+        boolean dismissing = (imeBottom == 0 && !panelOpen) || inFocusReturnGuard;
+
+        if (!dismissing) {
+            this.dropGuardActive = false;
+            this.dropFloorBarTop = Float.NaN;
+            this.lastClampNativeTop = Float.NaN;
+            if (Math.abs(appliedTy) > 0.1f) {
+                this.row.setTranslationY(this.baseRowTy);
+            }
+            return;
+        }
+
+        if (Float.isNaN(this.lastClampNativeTop) || Math.abs(nativeBarTop - this.lastClampNativeTop) > 0.5f) {
+            this.lastClampNativeTop = nativeBarTop;
+            this.lastClampNativeChangeMs = now;
+        }
+
+        // 1) Prevent bottom overshoot bounce ("先下后上"): never let footerTy push below resting 0.
+        if (footerTy > 0.5f) {
+            this.row.setTranslationY(this.baseRowTy - footerTy);
+            return;
+        }
+
+        // 2) While dismissing (above rest or right after popup cancel), enforce monotonic
+        //    downward motion: block upward kicks ("先上后下") and pass downward drops 1:1.
+        boolean aboveRest = footerTy < -0.5f;
+        if (!this.dropGuardActive) {
+            if (aboveRest || inFocusReturnGuard) {
+                this.dropGuardActive = true;
+                this.dropFloorBarTop = nativeBarTop;
+            }
+        } else {
+            if (nativeBarTop > this.dropFloorBarTop) {
+                this.dropFloorBarTop = nativeBarTop;
+            }
+            if (!aboveRest && !inFocusReturnGuard) {
+                this.dropGuardActive = false;
+                this.dropFloorBarTop = Float.NaN;
+                if (Math.abs(appliedTy) > 0.1f) {
+                    this.row.setTranslationY(this.baseRowTy);
+                }
+                return;
+            }
+        }
+
+        if (this.dropGuardActive && !Float.isNaN(this.dropFloorBarTop)) {
+            float desiredOffset = Math.max(0.0f, this.dropFloorBarTop - nativeBarTop);
+            // Safety release if native position settles while clamped so hitboxes never drift.
+            if (desiredOffset > 0.5f && (now - this.lastClampNativeChangeMs) > 180L) {
+                this.dropFloorBarTop = nativeBarTop;
+                desiredOffset = 0.0f;
+            }
+            float targetTy = this.baseRowTy + desiredOffset;
+            if (Math.abs(this.row.getTranslationY() - targetTy) > 0.1f) {
+                this.row.setTranslationY(targetTy);
+            }
+        } else if (Math.abs(appliedTy) > 0.1f) {
+            this.row.setTranslationY(this.baseRowTy);
+        }
+    }
+
     // The wallpaper and live message rows both need to reach the screen edges.
     private void extendBackdrop() {
         if (chatContent == null || chatScrollLayout == null) return;
@@ -1494,16 +1625,38 @@ final class WeChatComposer extends Drawable {
             row.getLocationInWindow(tmpRowLoc);
             int listBottomInWin = tmpListLoc[1] + messageList.getHeight();
             int barTopInWin = tmpRowLoc[1];
+            int rowH = row.getHeight();
+            long now = SystemClock.uptimeMillis();
+            boolean barMoved = lastBarTopInWin != Integer.MIN_VALUE
+                    && Math.abs(barTopInWin - lastBarTopInWin) > 1;
+            if (barMoved) {
+                lastBarMoveTimeMs = now;
+                pendingNudgeAfterSettle = true;
+            }
+            lastBarTopInWin = barTopInWin;
+            boolean heightTransitioning = lastBarMoveTimeMs > 0L && (now - lastBarMoveTimeMs) < 150L;
+
             int barOverlap = Math.max(0, listBottomInWin - barTopInWin);
             // Cap bar reserve to the floating composer row height so opening the IME
             // never inflates RecyclerView padding or double-counts keyboard height.
-            int barReserve = Math.min(barOverlap, row.getHeight());
+            int barReserve = Math.min(barOverlap, rowH);
             if (viewport != null) {
-                int below = hasVisiblePanelContent() ? Math.min(footer.getTop() + row.getHeight(), bottom) : bottom;
-                int extendBelow = Math.max(0, below - chatContent.getBottom());
-                int padBelow = Math.max(extendBelow, barReserve);
-                viewport.update(-top, extendBelow, padBelow);
-            } else if (barReserve > 0) {
+                // Hold ChatViewport margins & RecyclerView padding steady while keyboard / emoji /
+                // '+' panels are actively transitioning heights so we never trigger mid-transition
+                // requestLayout() passes that make upper chat messages twitch.
+                if (!viewportInitialized || !heightTransitioning
+                        || rowH != lastViewportRowH || -top != lastViewportTop) {
+                    int below = hasVisiblePanelContent()
+                            ? Math.min(footer.getTop() + rowH, bottom)
+                            : bottom;
+                    int extendBelow = Math.min(rowH, Math.max(0, below - chatContent.getBottom()));
+                    int padBelow = Math.max(extendBelow, barReserve);
+                    viewport.update(-top, extendBelow, padBelow);
+                    viewportInitialized = true;
+                    lastViewportRowH = rowH;
+                    lastViewportTop = -top;
+                }
+            } else if (barReserve > 0 && !heightTransitioning) {
                 int targetPad = barReserve + Math.round(6f * density);
                 if (messageList.getPaddingBottom() < targetPad) {
                     messageList.setClipToPadding(false);
@@ -1515,12 +1668,12 @@ final class WeChatComposer extends Drawable {
                 }
             }
             int msgCount = messageList.getChildCount();
-            if (barTopInWin != lastBarTopInWin || msgCount != lastMsgChildCount || messageList.isDirty()) {
-                lastBarTopInWin = barTopInWin;
+            if (!heightTransitioning && (pendingNudgeAfterSettle || msgCount != lastMsgChildCount)) {
+                pendingNudgeAfterSettle = false;
                 lastMsgChildCount = msgCount;
                 ensureLatestMessageAboveBar(barTopInWin);
             }
-        } else if (viewport != null) {
+        } else if (viewport != null && !viewportInitialized) {
             int below = hasVisiblePanelContent() ? Math.min(footer.getTop() + row.getHeight(), bottom) : bottom;
             int extendBelow = Math.max(0, below - chatContent.getBottom());
             viewport.update(-top, extendBelow, extendBelow);
@@ -1528,7 +1681,10 @@ final class WeChatComposer extends Drawable {
         View holder = chatWallpaperHolder;
         if (holder == null || holder.getParent() != chatContent || holder.getHeight() <= 0
                 || holder.getWidth() <= 0 || holder.getVisibility() != View.VISIBLE) return;
-        int target = bottom - chatContent.getTop() - top;
+        // Size the wallpaper once to cover the full chat viewport height so switching
+        // between keyboard, emoji, and '+' panels never re-measures/re-layouts it.
+        int fullBottom = Math.max(bottom, chatScrollLayout.getHeight());
+        int target = fullBottom - chatContent.getTop() - top;
         if (!wallpaperResized || holder.getHeight() != extendedHeight) {
             wallpaperHeight = holder.getHeight();
             wallpaperTop = holder.getTop();
@@ -1716,6 +1872,9 @@ final class WeChatComposer extends Drawable {
             }
             restoreClearedPanelChildren();
             restoreAdaptedPanelLabels();
+            lastPanelStyleMs = 0L;
+            lastPanelStyleW = 0;
+            lastPanelStyleH = 0;
             return;
         }
 
@@ -1728,16 +1887,23 @@ final class WeChatComposer extends Drawable {
             this.originalPanelBg = panelBg;
             replaceBackground(this.panel, null);
         }
-        stripOpaquePanelChildBgs(this.panel, pw, 0);
-        adaptPanelLabelColors(this.panel, 0);
+        long now = SystemClock.uptimeMillis();
+        boolean night = isNight();
+        if (pw != lastPanelStyleW || ph != lastPanelStyleH || night != lastPanelStyleNight
+                || (now - lastPanelStyleMs) >= 260L) {
+            lastPanelStyleW = pw;
+            lastPanelStyleH = ph;
+            lastPanelStyleNight = night;
+            lastPanelStyleMs = now;
+            stripOpaquePanelChildBgs(this.panel, pw, 0);
+            adaptPanelLabelColors(this.panel, 0);
+        }
 
         float visiblePanelH = ph;
         if (this.chatScrollLayout != null) {
-            int[] scrollLoc = new int[2];
-            int[] panelLoc = new int[2];
-            this.chatScrollLayout.getLocationInWindow(scrollLoc);
-            this.panel.getLocationInWindow(panelLoc);
-            float onScreenH = (scrollLoc[1] + this.chatScrollLayout.getHeight()) - panelLoc[1];
+            this.chatScrollLayout.getLocationInWindow(tmpScrollLoc);
+            this.panel.getLocationInWindow(tmpPanelLoc);
+            float onScreenH = (tmpScrollLoc[1] + this.chatScrollLayout.getHeight()) - tmpPanelLoc[1];
             if (onScreenH > 120.0f * this.density) {
                 visiblePanelH = Math.min(ph, onScreenH);
             }
@@ -1851,7 +2017,8 @@ final class WeChatComposer extends Drawable {
                 // The panel now shares the chat page background, so every
                 // function label gets a contrast-safe ink instead of relying
                 // on the old white card behind it.
-                tv.setTextColor(isNight() ? 0xFFEAF1EC : 0xFF2F3531);
+                int desired = isNight() ? 0xFFEAF1EC : 0xFF2F3531;
+                if (tv.getCurrentTextColor() != desired) tv.setTextColor(desired);
             } else {
                 ColorStateList orig = this.originalPanelLabelColors.get(idx);
                 if (orig != null && tv.getTextColors() != orig) tv.setTextColor(orig);
@@ -1930,6 +2097,11 @@ final class WeChatComposer extends Drawable {
             return;
         }
         cancelAnimFrame();
+        this.dropGuardActive = false;
+        this.dropFloorBarTop = Float.NaN;
+        this.lastClampNativeTop = Float.NaN;
+        this.focusReturnDeadlineMs = 0L;
+        this.row.setTranslationY(this.baseRowTy);
         if (header != null) {
             header.restore();
             header = null;
@@ -2057,9 +2229,7 @@ final class WeChatComposer extends Drawable {
         if (!this.backdropRecorded) return true;
         boolean panelOpen = hasVisiblePanelContent();
         if (panelOpen != this.lastPanelOpen) return true;
-        int targetH = panelOpen && this.backing.getHeight() > this.row.getHeight()
-                ? this.backing.getHeight()
-                : this.row.getHeight();
+        int targetH = this.row.getHeight();
         if (this.row.getWidth() != this.lastBackdropW || targetH != this.lastBackdropH) {
             return true;
         }
@@ -2076,9 +2246,9 @@ final class WeChatComposer extends Drawable {
         if (!this.backdropSupported || this.backdropNode == null || Build.VERSION.SDK_INT < 31) return;
         int w = this.row.getWidth();
         boolean panelOpen = hasVisiblePanelContent();
-        int h = panelOpen && this.backing.getHeight() > this.row.getHeight()
-                ? this.backing.getHeight()
-                : this.row.getHeight();
+        // Only the floating composer row uses backdropNode (PanelCardDrawable draws a solid
+        // page-matched surface), so keep the recorded RenderNode tightly scoped to row height.
+        int h = this.row.getHeight();
         if (w <= 0 || h <= 0) return;
 
         int pad = this.backdropPad;
@@ -2102,12 +2272,6 @@ final class WeChatComposer extends Drawable {
             LiquidGlassModule.logErr("composer backdrop record failed", th);
         } finally {
             this.backdropNode.endRecording();
-        }
-
-
-        if (panelOpen && this.panel.getWidth() > 0 && this.panel.getHeight() > 0) {
-            this.panelAverageLuminance = sampleRegionLuminance(this.panel);
-            adaptPanelLabelColors(this.panel, 0);
         }
     }
 
