@@ -89,6 +89,7 @@ final class WeChatSettings implements ViewTreeObserver.OnGlobalLayoutListener, V
             } else {
                 add(group, title, sample, HostSettings.TABS, GlassConfig.FLOATING_TABS, GlassConfig.floatingTabs);
                 add(group, title, sample, HostSettings.DIFFUSION, GlassConfig.GLASS_DIFFUSION, false);
+                add(group, title, sample, HostSettings.POPUP_DIFFUSION, GlassConfig.POPUP_DIFFUSION, false);
                 add(group, title, sample, HostSettings.BAR_HEIGHT, GlassConfig.BAR_OFFSET_DP, false);
                 add(group, title, sample, HostSettings.COLOR, null, false);
                 enableColor(group, GlassConfig.floatingTabs);
@@ -159,19 +160,23 @@ final class WeChatSettings implements ViewTreeObserver.OnGlobalLayoutListener, V
         title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
 
-        if (key == null || GlassConfig.GLASS_DIFFUSION.equals(key) || GlassConfig.BAR_OFFSET_DP.equals(key)) {
+        if (key == null || GlassConfig.GLASS_DIFFUSION.equals(key)
+                || GlassConfig.POPUP_DIFFUSION.equals(key) || GlassConfig.BAR_OFFSET_DP.equals(key)) {
             TextView value = new TextView(context);
             value.setTextColor(source.getTextColors());
             value.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             row.addView(value);
             boolean isDiffusion = GlassConfig.GLASS_DIFFUSION.equals(key);
+            boolean isPopupDiffusion = GlassConfig.POPUP_DIFFUSION.equals(key);
             boolean isBarHeight = GlassConfig.BAR_OFFSET_DP.equals(key);
             Runnable refresh = () -> {
                 String current = isDiffusion
                         ? (GlassConfig.glassDiffusion + "%")
-                        : isBarHeight
-                                ? (GlassConfig.barOffsetDp + " dp")
-                                : TabTint.label(GlassConfig.tabColor);
+                        : isPopupDiffusion
+                                ? (GlassConfig.popupDiffusion + "%")
+                                : isBarHeight
+                                        ? (GlassConfig.barOffsetDp + " dp")
+                                        : TabTint.label(GlassConfig.tabColor);
                 value.setText(current + "  ›");
                 row.setContentDescription(label + "，" + current);
             };
@@ -179,6 +184,7 @@ final class WeChatSettings implements ViewTreeObserver.OnGlobalLayoutListener, V
             row.setFocusable(true);
             row.setOnClickListener(v -> {
                 if (isDiffusion) BarClarityPicker.openDiffusion(v, refresh);
+                else if (isPopupDiffusion) BarClarityPicker.openPopupDiffusion(v, refresh);
                 else if (isBarHeight) BarClarityPicker.openBarHeight(v, refresh);
                 else TabColorPicker.open(v, refresh);
             });

@@ -27,6 +27,10 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
     private final WeakReference<View> anchorRef;
     private final WeakReference<View> chatScopeRef;
     private boolean isChatMenu;
+    private boolean isPlusMenu;
+    private int shadowExpandAttempts;
+    private float savedCardAlpha = 1f;
+    private boolean alphaHiddenForExpand;
     private boolean dismissed;
     private final ArrayList<Runnable> undo = new ArrayList<>();
     private final IdentityHashMap<TextView, ColorStateList> textStates = new IdentityHashMap<>();
@@ -140,7 +144,16 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
     @Override public boolean onPreDraw() {
         content.getViewTreeObserver().removeOnPreDrawListener(this);
         try {
-            if (!style()) restore();
+            int result = style();
+            if (result == 0) {
+                restore();
+            } else if (result < 0) {
+                // PopupDecorView was just expanded for 360-degree shadow margin; skip this
+                // pre-relayout frame and finish Frost capture + enter animation on the next pass
+                // so host.draw() runs only once and the enter animation never janks mid-flight.
+                content.getViewTreeObserver().addOnPreDrawListener(this);
+                return false;
+            }
         } catch (RuntimeException e) {
             restore();
             LiquidGlassModule.logErr("menu layout skipped", e);
@@ -148,34 +161,37 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
         return true;
     }
 
-    private boolean style() {
+    /** Returns 1 if styled, 0 if not a target menu, -1 if deferred one frame after window expansion. */
+    private int style() {
         View grid = content.findViewById(WeChatLayout.id(content, "kz_"));
         boolean chat = grid instanceof ViewGroup && (grid.findViewById(WeChatLayout.id(content, "jh3")) != null
                 || grid.findViewById(WeChatLayout.id(content, "jh2")) != null);
         View row = content.findViewById(WeChatLayout.id(content, chat ? "cg7" : "m7g"));
         if (row == null) {
             if (!chat && GlassConfig.floatingTabs) {
-                if (stylePlusMenuFallback()) return true;
+                int r = stylePlusMenuFallback();
+                if (r != 0) return r;
                 return styleConversation();
             }
-            return false;
+            return 0;
         }
-        if (!(row.getParent() instanceof ViewGroup)) return false;
-        if (chat ? !GlassConfig.floatingChat : !GlassConfig.floatingTabs) return false;
+        if (!(row.getParent() instanceof ViewGroup)) return 0;
+        if (chat ? !GlassConfig.floatingChat : !GlassConfig.floatingTabs) return 0;
         this.isChatMenu = chat;
+        this.isPlusMenu = !chat;
         if (chat) {
             if (isChatAnchorGone()) {
                 dismissPopup();
-                return false;
+                return 0;
             }
             watchChatLifecycle();
         }
         ViewGroup card = chat ? (ViewGroup) grid : (ViewGroup) row.getParent();
-        if (!chat && card.getChildCount() != 4) return false;
-        if (card.getWidth() <= 0 || card.getHeight() <= 0) return false;
+        if (!chat && card.getChildCount() != 4) return 0;
+        if (card.getWidth() <= 0 || card.getHeight() <= 0) return 0;
         ArrayList<View> items = new ArrayList<>();
         collect(card, row.getId(), items);
-        if (items.size() < (chat ? 1 : 4) || items.size() > 20) return false;
+        if (items.size() < (chat ? 1 : 4) || items.size() > 20) return 0;
         int label = WeChatLayout.id(content, "obc");
         int icon = WeChatLayout.id(content, "h5n");
         int divider = WeChatLayout.id(content, "d21");
@@ -183,13 +199,14 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
             // Obfuscated popup adapter names change. Verify the direct rows
             // against the home menu layout before styling an unknown adapter.
             if (!chat && !card.getClass().getSimpleName().equals("z3")
-                    && (item.getParent() != card || !(item.findViewById(divider) instanceof ImageView))) return false;
+                    && (item.getParent() != card || !(item.findViewById(divider) instanceof ImageView))) return 0;
             if (!(item.findViewById(label) instanceof TextView)
-                    || !(item.findViewById(icon) instanceof ImageView)) return false;
+                    || !(item.findViewById(icon) instanceof ImageView)) return 0;
         }
 
         boolean dark = WeChatLayout.night(content);
         float dp = card.getResources().getDisplayMetrics().density;
+        if (deferForShadowExpansion(card, dp)) return -1;
         // Search suggestions arrive after the initial grid. Their icon and
         // two labels can live outside cg7 and have different resource ids.
         IdentityHashMap<View, Boolean> styled = new IdentityHashMap<>();
@@ -236,7 +253,7 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
             background((View) card.getParent(), null);
         }
 
-        return surface(card, dark, dp);
+        return surface(card, dark, dp) ? 1 : 0;
     }
 
     private void observe(View card, ViewTreeObserver.OnPreDrawListener refresh) {
@@ -249,18 +266,20 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
     }
 
     /** Version-independent fallback for the home '+' popup menu. */
-    private boolean stylePlusMenuFallback() {
+    private int stylePlusMenuFallback() {
         ViewGroup card = findPlusMenuCard(content);
-        if (card == null || card.getWidth() <= 0 || card.getHeight() <= 0) return false;
+        if (card == null || card.getWidth() <= 0 || card.getHeight() <= 0) return 0;
+        this.isPlusMenu = true;
         boolean dark = WeChatLayout.night(card);
         float dp = card.getResources().getDisplayMetrics().density;
+        if (deferForShadowExpansion(card, dp)) return -1;
         if (card.getParent() instanceof View && card.getParent() != content) {
             background((View) card.getParent(), null);
         }
         background(content, null);
         int textColor = dark ? 0xfff5f5f7 : 0xff16171b;
         tintAllTextAndIcons(card, textColor);
-        return surface(card, dark, dp);
+        return surface(card, dark, dp) ? 1 : 0;
     }
 
     private static ViewGroup findPlusMenuCard(View root) {
@@ -316,27 +335,92 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
         }
     }
 
-    private boolean styleConversation() {
+    private int styleConversation() {
         ViewGroup wrapper = (ViewGroup) content;
-        if (wrapper.getChildCount() != 1 || !(wrapper.getChildAt(0) instanceof ListView)) return false;
+        if (wrapper.getChildCount() != 1 || !(wrapper.getChildAt(0) instanceof ListView)) return 0;
         ListView list = (ListView) wrapper.getChildAt(0);
-        if (list.getChildCount() < 2 || list.getChildCount() != list.getCount()) return false;
+        if (list.getChildCount() < 2 || list.getChildCount() != list.getCount()) return 0;
         boolean known = false;
         for (int i = 0; i < list.getChildCount(); i++) {
-            if (!(list.getChildAt(i) instanceof TextView)) return false;
+            if (!(list.getChildAt(i) instanceof TextView)) return 0;
             CharSequence label = ((TextView) list.getChildAt(i)).getText();
             known |= "置顶该聊天".contentEquals(label) || "取消置顶".contentEquals(label)
                     || "不显示该聊天".contentEquals(label) || "删除该聊天".contentEquals(label);
         }
-        if (!known || list.getWidth() <= 0 || list.getHeight() <= 0) return false;
+        if (!known || list.getWidth() <= 0 || list.getHeight() <= 0) return 0;
         boolean dark = WeChatLayout.night(list);
         float dp = list.getResources().getDisplayMetrics().density;
+        if (deferForShadowExpansion(list, dp)) return -1;
         background(wrapper, null);
         for (int i = 0; i < list.getChildCount(); i++) {
             TextView item = (TextView) list.getChildAt(i);
             applyText(item, ink(item, true, dark));
         }
-        return surface(list, dark, dp);
+        return surface(list, dark, dp) ? 1 : 0;
+    }
+
+    private boolean deferForShadowExpansion(View card, float dp) {
+        int padPx = Math.round(14f * dp);
+        if (shadowExpandAttempts == 0) {
+            clearPopupChrome(card);
+            int res = expandPopupForShadow(card, padPx);
+            if (res == 1) {
+                shadowExpandAttempts = 1;
+                // Keep PopupDecorView invisible until WindowManagerService actually finishes
+                // resizing the window surface so the user never sees a pre-relayout frame.
+                View decor = card.getRootView();
+                savedCardAlpha = decor.getAlpha();
+                alphaHiddenForExpand = true;
+                decor.setAlpha(0f);
+                undo.add(() -> decor.setAlpha(savedCardAlpha));
+                return true;
+            }
+            shadowExpandAttempts = 99;
+            return false;
+        }
+        if (shadowExpandAttempts < 5 && !hasShadowSpace(card, padPx)) {
+            shadowExpandAttempts++;
+            return true;
+        }
+        shadowExpandAttempts = 99;
+        return false;
+    }
+
+    private static void trueUnscaledScreenPos(View view, int[] out) {
+        float left = 0f, top = 0f;
+        View v = view;
+        while (v.getParent() instanceof View) {
+            View p = (View) v.getParent();
+            left += (v.getLeft() + v.getTranslationX()) - p.getScrollX();
+            top += (v.getTop() + v.getTranslationY()) - p.getScrollY();
+            v = p;
+        }
+        v.getLocationOnScreen(out);
+        // Cancel the root view's own scale around its pivot so enter-animation scaling
+        // on PopupDecorView never shifts the sampled screen coordinates.
+        float sx = v.getScaleX();
+        float sy = v.getScaleY();
+        if (Math.abs(sx - 1f) > 1e-4f) {
+            out[0] = Math.round(out[0] - v.getPivotX() * (1f - sx));
+        }
+        if (Math.abs(sy - 1f) > 1e-4f) {
+            out[1] = Math.round(out[1] - v.getPivotY() * (1f - sy));
+        }
+        out[0] += Math.round(left);
+        out[1] += Math.round(top);
+    }
+
+    private static boolean hasShadowSpace(View card, int padPx) {
+        View decor = card.getRootView();
+        if (decor == null || decor == card) return false;
+        int[] dPos = new int[2], cPos = new int[2];
+        trueUnscaledScreenPos(decor, dPos);
+        trueUnscaledScreenPos(card, cPos);
+        int need = Math.max(4, padPx - 4);
+        return (cPos[0] - dPos[0]) >= need
+                && (cPos[1] - dPos[1]) >= need
+                && ((dPos[0] + decor.getWidth()) - (cPos[0] + card.getWidth())) >= need
+                && ((dPos[1] + decor.getHeight()) - (cPos[1] + card.getHeight())) >= need;
     }
 
     private void clearPopupChrome(View card) {
@@ -368,11 +452,12 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
      * Ensure the PopupWindow's DecorView has at least {@code padPx} of transparent margin around
      * {@code card} on all four sides so soft outer glass shadows fade out smoothly instead of
      * being hard-clipped into 4 dark corner triangles by the tight PopupWindow surface bounds.
+     * Returns: 1 if window was expanded (caller should defer 1 frame), 0 if already roomy, -1 if unavailable.
      */
-    private boolean expandPopupForShadow(View card, int padPx) {
+    private int expandPopupForShadow(View card, int padPx) {
         View decor = card.getRootView();
         if (decor == null || decor == card || !(decor.getLayoutParams() instanceof WindowManager.LayoutParams)) {
-            return false;
+            return -1;
         }
         int[] dPos = new int[2], cPos = new int[2];
         decor.getLocationOnScreen(dPos);
@@ -386,14 +471,15 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
         int addR = Math.max(0, padPx - spR);
         int addB = Math.max(0, padPx - spB);
         if (addL == 0 && addT == 0 && addR == 0 && addB == 0) {
-            return true;
+            return 0;
         }
         WindowManager wm = (WindowManager) decor.getContext().getSystemService(android.content.Context.WINDOW_SERVICE);
-        if (wm == null) return false;
+        if (wm == null) return -1;
         WindowManager.LayoutParams lp = (WindowManager.LayoutParams) decor.getLayoutParams();
         int oldPL = decor.getPaddingLeft(), oldPT = decor.getPaddingTop();
         int oldPR = decor.getPaddingRight(), oldPB = decor.getPaddingBottom();
         int oldX = lp.x, oldY = lp.y, oldW = lp.width, oldH = lp.height, oldFlags = lp.flags;
+        int oldAnim = lp.windowAnimations;
 
         decor.setPadding(oldPL + addL, oldPT + addT, oldPR + addR, oldPB + addB);
         if (lp.width > 0) lp.width += addL + addR;
@@ -414,6 +500,9 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
         if (lp.x < 0 || lp.y < 0) {
             lp.flags |= WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
         }
+        // Disable WeChat's XML window animation so updateViewLayout does not conflict with it;
+        // we play a silky GPU-accelerated spring-pop animation on the card instead.
+        lp.windowAnimations = 0;
         try {
             wm.updateViewLayout(decor, lp);
         } catch (RuntimeException e) {
@@ -423,7 +512,8 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
             lp.width = oldW;
             lp.height = oldH;
             lp.flags = oldFlags;
-            return false;
+            lp.windowAnimations = oldAnim;
+            return -1;
         }
         undo.add(() -> {
             decor.setPadding(oldPL, oldPT, oldPR, oldPB);
@@ -432,6 +522,7 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
             lp.width = oldW;
             lp.height = oldH;
             lp.flags = oldFlags;
+            lp.windowAnimations = oldAnim;
             if (decor.isAttachedToWindow()) {
                 try {
                     wm.updateViewLayout(decor, lp);
@@ -439,13 +530,55 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
                 }
             }
         });
-        return true;
+        return 1;
+    }
+
+    private void playEnterAnimation(View card) {
+        // Animate PopupDecorView (which includes the 14dp shadow margin on all 4 sides) instead
+        // of card! Animating card.alpha < 1 triggers an offscreen saveLayer clipped tightly to
+        // card's [0,0,w,h] bounds, which chops the outer shadow into 4 dark corner triangles
+        // for the entire duration of the fade-in animation.
+        View target = card.getRootView();
+        if (target == null) target = card;
+        int w = target.getWidth(), h = target.getHeight();
+        if (w <= 0 || h <= 0) {
+            if (alphaHiddenForExpand) target.setAlpha(savedCardAlpha);
+            return;
+        }
+        final View animView = target;
+        float oldPivotX = animView.getPivotX(), oldPivotY = animView.getPivotY();
+        float oldScaleX = animView.getScaleX(), oldScaleY = animView.getScaleY();
+        float targetAlpha = alphaHiddenForExpand ? savedCardAlpha : animView.getAlpha();
+        // Top-right pivot for '+' menu, center pivot for chat long-press & conversation menus.
+        animView.setPivotX(isPlusMenu ? w * 0.88f : w * 0.5f);
+        animView.setPivotY(isPlusMenu ? h * 0.08f : h * 0.5f);
+        animView.setScaleX(0.90f);
+        animView.setScaleY(0.90f);
+        animView.setAlpha(0f);
+        android.view.animation.PathInterpolator interp =
+                new android.view.animation.PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f);
+        animView.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .alpha(targetAlpha)
+                .setDuration(190L)
+                .setInterpolator(interp)
+                .start();
+        undo.add(() -> {
+            animView.animate().cancel();
+            animView.setPivotX(oldPivotX);
+            animView.setPivotY(oldPivotY);
+            animView.setScaleX(oldScaleX);
+            animView.setScaleY(oldScaleY);
+            animView.setAlpha(targetAlpha);
+        });
     }
 
     private boolean surface(View card, boolean dark, float dp) {
         float radius = Math.min(24 * dp, Math.min(card.getWidth(), card.getHeight()) * .38f);
         clearPopupChrome(card);
-        boolean hasShadowRoom = expandPopupForShadow(card, Math.round(14f * dp));
+        int padPx = Math.round(14f * dp);
+        boolean hasShadowRoom = hasShadowSpace(card, padPx);
         Drawable surface = null;
         if (Build.VERSION.SDK_INT >= 31 && host.isAttachedToWindow() && host.isHardwareAccelerated()
                 && card.isHardwareAccelerated()) {
@@ -472,6 +605,7 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
         card.setClipToOutline(!usesFrost);
         card.setElevation(usesFrost ? 0f : 8f * dp);
         popup.setElevation(0f);
+        playEnterAnimation(card);
         return true;
     }
 
@@ -599,7 +733,8 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
                 view.setImageTintList(tint);
                 view.setImageTintMode(PorterDuff.Mode.SRC_IN);
                 drawable = view.getDrawable();
-                view.setLayerType(View.LAYER_TYPE_SOFTWARE, paint);
+                // Use GPU hardware layer (zero CPU bitmap allocation / software rasterization).
+                view.setLayerType(View.LAYER_TYPE_HARDWARE, paint);
             }
         }
 
@@ -661,6 +796,10 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
     // soft outer ambient + contact shadow behind a RenderNode running LiquidGlass3DShader.
     @android.annotation.TargetApi(31)
     private static final class Frost extends MenuSurface {
+        // Cache a single pre-compiled AGSL RuntimeShader on the UI thread to avoid 15-30ms
+        // shader compilation stalls every time a popup opens.
+        private static RuntimeShader sSharedShader3D;
+        private static boolean sShaderInitAttempted;
         private final RenderNode node = new RenderNode("LiquidGlass menu");
         private final Outline nodeOutline = new Outline();
         private final RuntimeShader shader3D;
@@ -673,13 +812,22 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
         private final boolean drawOuterShadow;
         private int lastW = -1, lastH = -1, lastLeft = -1, lastTop = -1, lastDiffusion = -1;
 
+        private static RuntimeShader sharedShader3D() {
+            if (Build.VERSION.SDK_INT < 33) return null;
+            if (!sShaderInitAttempted) {
+                sShaderInitAttempted = true;
+                sSharedShader3D = LiquidGlass3DShader.create();
+            }
+            return sSharedShader3D;
+        }
+
         private Frost(float radius, boolean dark, float dp, boolean drawOuterShadow) {
             super(radius, dark, dp, true);
             this.radius = radius;
             this.dp = dp;
             this.dark = dark;
             this.drawOuterShadow = drawOuterShadow;
-            this.shader3D = Build.VERSION.SDK_INT >= 33 ? LiquidGlass3DShader.create() : null;
+            this.shader3D = sharedShader3D();
             this.uses3D = this.shader3D != null;
             ambientShadow.setStyle(Paint.Style.FILL);
             ambientShadow.setColor(dark ? 0x42000000 : 0x20000000);
@@ -690,7 +838,7 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
         }
 
         private void configureNode(int w, int h, int left, int top) {
-            int diffusion = GlassConfig.glassDiffusion;
+            int diffusion = GlassConfig.popupDiffusion;
             if (w == lastW && h == lastH && left == lastLeft && top == lastTop && diffusion == lastDiffusion) {
                 return;
             }
@@ -706,7 +854,7 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
                 float refract = 9.5f * dp;
                 node.setRenderEffect(LiquidGlass3DShader.buildEffect(
                         shader3D, pre, left, top, w, h, r, bevel, refract,
-                        0.10f, dp, GlassConfig.diffusion(), dark, w * 0.5f, h * 0.5f, 0f));
+                        0.10f, dp, GlassConfig.popupDiffusionNorm(), dark, w * 0.5f, h * 0.5f, 0f));
             } else {
                 node.setRenderEffect(pre);
             }
@@ -720,8 +868,8 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
             Frost frost = new Frost(radius, dark, dp, drawOuterShadow);
             undo.add(frost.node::discardDisplayList);
             int[] origin = new int[2], pos = new int[2];
-            host.getLocationOnScreen(origin);
-            card.getLocationOnScreen(pos);
+            trueUnscaledScreenPos(host, origin);
+            trueUnscaledScreenPos(card, pos);
             int pad = Math.round(20 * dp);
             int cardW = card.getWidth(), cardH = card.getHeight();
             int left = Math.min(pad, Math.max(0, pos[0] - origin[0]));
@@ -739,14 +887,28 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
                 frost.node.endRecording();
             }
             frost.configureNode(cardW, cardH, left, top);
-            // Keep the frosted backdrop synced with live window changes while open.
+            // Keep the frosted backdrop synced with live host changes at full frame rate
+            // (e.g. when dragging/scrolling chat content underneath), while skipping redundant
+            // re-captures during the 200ms enter animation unless the card truly moved/resized.
+            final long createdAt = android.os.SystemClock.uptimeMillis();
+            final int[] lastPos = {pos[0], pos[1], cardW, cardH};
             ViewTreeObserver vto = host.getViewTreeObserver();
             ViewTreeObserver.OnPreDrawListener sync = () -> {
                 if (!card.isAttachedToWindow() || !host.isAttachedToWindow()) return true;
                 int cw = card.getWidth(), ch = card.getHeight();
                 if (cw <= 0 || ch <= 0) return true;
-                host.getLocationOnScreen(origin);
-                card.getLocationOnScreen(pos);
+                trueUnscaledScreenPos(host, origin);
+                trueUnscaledScreenPos(card, pos);
+                boolean movedOrResized = Math.abs(pos[0] - lastPos[0]) > 1
+                        || Math.abs(pos[1] - lastPos[1]) > 1
+                        || cw != lastPos[2] || ch != lastPos[3];
+                if (!movedOrResized && android.os.SystemClock.uptimeMillis() - createdAt < 200L) {
+                    return true;
+                }
+                lastPos[0] = pos[0];
+                lastPos[1] = pos[1];
+                lastPos[2] = cw;
+                lastPos[3] = ch;
                 int l2 = Math.min(pad, Math.max(0, pos[0] - origin[0]));
                 int t2 = Math.min(pad, Math.max(0, pos[1] - origin[1]));
                 int r2 = Math.min(cw + pad, host.getWidth() + origin[0] - pos[0]);

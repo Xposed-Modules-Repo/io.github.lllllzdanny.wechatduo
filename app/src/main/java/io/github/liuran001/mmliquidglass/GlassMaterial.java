@@ -57,12 +57,12 @@ final class GlassMaterial {
     }
 
     static float menuBlurDp() {
-        float d = GlassConfig.diffusion();
+        float d = GlassConfig.popupDiffusionNorm();
         return Math.max(0.6f, 5.5f * (0.25f + d * 1.5f));
     }
 
     static int[] menuColors(boolean dark) {
-        float d = GlassConfig.diffusion();
+        float d = GlassConfig.popupDiffusionNorm();
         if (dark) {
             int top = Math.round(0x28 + d * (0xb0 - 0x28));
             int bottom = Math.round(0x20 + d * (0x9c - 0x20));

@@ -194,6 +194,7 @@ object DuoSettingsStore {
     var floatingTabs by mutableStateOf(true)
     var floatingChat by mutableStateOf(true)
     var glassDiffusion by mutableStateOf(50)
+    var popupDiffusion by mutableStateOf(50)
     var barOffsetDp by mutableStateOf(16)
     var tabColor by mutableStateOf(TabTint.ORIGINAL)
     var autoCheckUpdate by mutableStateOf(true)
@@ -208,6 +209,7 @@ object DuoSettingsStore {
         floatingTabs = p.getBoolean(GlassConfig.FLOATING_TABS, true)
         floatingChat = p.getBoolean(GlassConfig.FLOATING_CHAT, true)
         glassDiffusion = p.getInt(GlassConfig.GLASS_DIFFUSION, 50).coerceIn(0, 100)
+        popupDiffusion = p.getInt(GlassConfig.POPUP_DIFFUSION, 50).coerceIn(0, 100)
         barOffsetDp = p.getInt(GlassConfig.BAR_OFFSET_DP, 16).coerceIn(0, 48)
         tabColor = p.getInt(GlassConfig.TAB_COLOR, TabTint.ORIGINAL)
         autoCheckUpdate = ReleaseCheck.isAutoCheckEnabled(context)
@@ -252,6 +254,12 @@ object DuoSettingsStore {
         persist(context)
     }
 
+    fun updatePopupDiffusion(context: Context, value: Int) {
+        val stepped = (kotlin.math.round(value / 5f).toInt() * 5).coerceIn(0, 100)
+        popupDiffusion = stepped
+        persist(context)
+    }
+
     fun updateBarOffsetDp(context: Context, value: Int) {
         barOffsetDp = value.coerceIn(0, 48)
         persist(context)
@@ -268,6 +276,7 @@ object DuoSettingsStore {
             .putBoolean(GlassConfig.FLOATING_TABS, floatingTabs)
             .putBoolean(GlassConfig.FLOATING_CHAT, floatingChat)
             .putInt(GlassConfig.GLASS_DIFFUSION, glassDiffusion)
+            .putInt(GlassConfig.POPUP_DIFFUSION, popupDiffusion)
             .putInt(GlassConfig.BAR_OFFSET_DP, barOffsetDp)
             .putInt(GlassConfig.TAB_COLOR, tabColor)
             .putLong(GlassConfig.REMOTE_REV, rev)
@@ -278,6 +287,7 @@ object DuoSettingsStore {
                 .putBoolean(GlassConfig.FLOATING_TABS, floatingTabs)
                 .putBoolean(GlassConfig.FLOATING_CHAT, floatingChat)
                 .putInt(GlassConfig.GLASS_DIFFUSION, glassDiffusion)
+                .putInt(GlassConfig.POPUP_DIFFUSION, popupDiffusion)
                 .putInt(GlassConfig.BAR_OFFSET_DP, barOffsetDp)
                 .putInt(GlassConfig.TAB_COLOR, tabColor)
                 .putLong(GlassConfig.REMOTE_REV, rev)
@@ -617,7 +627,36 @@ private fun SettingsCard() {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(6.dp))
-                Text("调节液态玻璃雾面扩散强度（0%–100%），作用于首页底栏、聊天页悬浮按钮、输入框与弹窗。",
+                Text("调节液态玻璃雾面扩散强度（0%–100%），作用于首页底栏、聊天页悬浮按钮与输入框。",
+                    color = colors.onSurfaceVariantSummary, fontSize = 12.sp, lineHeight = 17.sp)
+            }
+            SoftDividerInset()
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(HostSettings.POPUP_DIFFUSION, color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.secondary)
+                            .clickable { DuoSettingsStore.updatePopupDiffusion(context, 50) }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text("${DuoSettingsStore.popupDiffusion}% · 默认50%", color = colors.primary, fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Slider(
+                    value = DuoSettingsStore.popupDiffusion / 100f,
+                    onValueChange = { DuoSettingsStore.updatePopupDiffusion(context, kotlin.math.round(it * 100f).toInt()) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text("单独调节右上角「+」菜单、聊天长按菜单等弹窗的液态玻璃扩散强度（0%–100%）。",
                     color = colors.onSurfaceVariantSummary, fontSize = 12.sp, lineHeight = 17.sp)
             }
             SoftDividerInset()
