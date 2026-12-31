@@ -39,6 +39,10 @@ final class WeChatHeader extends Drawable implements View.OnAttachStateChangeLis
     private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Button pressed;
     private long lastFrame;
+    private long lastContactsStyleMs;
+    private int lastContactsPage = -1;
+    private boolean lastContactsDark;
+    private final int[] contactsLoc = new int[2];
     private boolean scheduled, restored, hidden;
 
     static void home(View root) {
@@ -328,8 +332,17 @@ final class WeChatHeader extends Drawable implements View.OnAttachStateChangeLis
             if (page >= 0) hidden = page > 1;
             if (hidden && actions.getVisibility() == View.VISIBLE) actions.setVisibility(View.INVISIBLE);
             if (!hidden && actions.getVisibility() == View.INVISIBLE) actions.setVisibility(visibility);
-            if (!hidden) {
-                styleContactsHeaders(bar.getRootView(), WeChatLayout.night(bar));
+            if (page == 1 && !hidden) {
+                boolean dark = WeChatLayout.night(bar);
+                long now = android.os.SystemClock.uptimeMillis();
+                if (lastContactsPage != 1 || lastContactsDark != dark || now - lastContactsStyleMs >= 160L) {
+                    lastContactsPage = 1;
+                    lastContactsDark = dark;
+                    lastContactsStyleMs = now;
+                    styleContactsHeaders(bar.getRootView(), dark, dp, contactsLoc);
+                }
+            } else {
+                lastContactsPage = page;
             }
             if (hidden) return true;
         } else {
@@ -370,10 +383,13 @@ final class WeChatHeader extends Drawable implements View.OnAttachStateChangeLis
         }
     }
 
-    private static void styleContactsHeaders(View root, boolean dark) {
+    private static void styleContactsHeaders(View root, boolean dark, float dp, int[] loc) {
         if (!(root instanceof ViewGroup)) return;
         int bg = dark ? 0xFF191919 : 0xFFFFFFFF;
-        walkContactsHeaders((ViewGroup) root, bg, 0);
+        int screenW = root.getResources().getDisplayMetrics().widthPixels;
+        int maxRowH = Math.round(56f * dp);
+        int divider = bg == 0xFFFFFFFF ? 0x16000000 : 0x1FFFFFFF;
+        walkContactsHeaders((ViewGroup) root, bg, dp, screenW / 3, maxRowH, divider, loc, 0);
     }
 
     private static final class SectionBgDrawable extends Drawable {
@@ -400,12 +416,9 @@ final class WeChatHeader extends Drawable implements View.OnAttachStateChangeLis
         @Override public int getOpacity() { return PixelFormat.OPAQUE; }
     }
 
-    private static void walkContactsHeaders(ViewGroup group, int bg, int depth) {
+    private static void walkContactsHeaders(ViewGroup group, int bg, float dp, int leftThreshold,
+                                            int maxRowH, int divider, int[] loc, int depth) {
         if (depth > 22 || group.getVisibility() != View.VISIBLE) return;
-        float dp = group.getResources().getDisplayMetrics().density;
-        int screenW = group.getResources().getDisplayMetrics().widthPixels;
-        int maxRowH = Math.round(56f * dp);
-        int divider = bg == 0xFFFFFFFF ? 0x16000000 : 0x1FFFFFFF;
         for (int i = 0; i < group.getChildCount(); i++) {
             View child = group.getChildAt(i);
             if (child.getVisibility() != View.VISIBLE) continue;
@@ -423,11 +436,14 @@ final class WeChatHeader extends Drawable implements View.OnAttachStateChangeLis
                         isSection = true;
                     }
                     if (isSection && tv.getHeight() > 0 && tv.getHeight() <= maxRowH) {
-                        int[] loc = new int[2];
                         tv.getLocationOnScreen(loc);
                         // Exclude the right-side quick index bar.
-                        if (loc[0] < screenW / 3) {
-                            tv.setBackgroundColor(bg);
+                        if (loc[0] < leftThreshold) {
+                            Drawable tvBg = tv.getBackground();
+                            if (!(tvBg instanceof android.graphics.drawable.ColorDrawable)
+                                    || ((android.graphics.drawable.ColorDrawable) tvBg).getColor() != bg) {
+                                tv.setBackgroundColor(bg);
+                            }
                             View row = null;
                             for (android.view.ViewParent p = tv.getParent(); p instanceof View; p = p.getParent()) {
                                 View pv = (View) p;
@@ -441,7 +457,7 @@ final class WeChatHeader extends Drawable implements View.OnAttachStateChangeLis
                     }
                 }
             } else if (child instanceof ViewGroup) {
-                walkContactsHeaders((ViewGroup) child, bg, depth + 1);
+                walkContactsHeaders((ViewGroup) child, bg, dp, leftThreshold, maxRowH, divider, loc, depth + 1);
             }
         }
     }

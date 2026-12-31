@@ -7,13 +7,16 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.WindowManager;
 import android.widget.ImageView;
 import android.widget.ListView;
 import android.widget.PopupWindow;
 import android.widget.TextView;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 
@@ -21,6 +24,10 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
     private static final int TAG = 0x7f5a0009;
     private final PopupWindow popup;
     private final View content, host;
+    private final WeakReference<View> anchorRef;
+    private final WeakReference<View> chatScopeRef;
+    private boolean isChatMenu;
+    private boolean dismissed;
     private final ArrayList<Runnable> undo = new ArrayList<>();
     private final IdentityHashMap<TextView, ColorStateList> textStates = new IdentityHashMap<>();
     private final IdentityHashMap<ImageView, IconState> iconStates = new IdentityHashMap<>();
@@ -43,7 +50,7 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
                         for (android.view.ViewParent p = anchor.getParent(); p != null; p = p.getParent()) {
                             p.requestDisallowInterceptTouchEvent(true);
                         }
-                        new WeChatMenus(popup, view, anchor.getRootView());
+                        new WeChatMenus(popup, view, anchor);
                     }
                 });
             } catch (ReflectiveOperationException | RuntimeException e) {
@@ -52,13 +59,82 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
         }
     }
 
-    private WeChatMenus(PopupWindow popup, View content, View host) {
+    private WeChatMenus(PopupWindow popup, View content, View anchor) {
         this.popup = popup;
         this.content = content;
-        this.host = host;
+        this.host = anchor.getRootView();
+        this.anchorRef = new WeakReference<>(anchor);
+        this.chatScopeRef = new WeakReference<>(findChatScope(anchor));
         content.setTag(TAG, this);
         content.addOnAttachStateChangeListener(this);
         content.getViewTreeObserver().addOnPreDrawListener(this);
+    }
+
+    private static View findChatScope(View anchor) {
+        View found = null;
+        for (View v = anchor; v != null; ) {
+            String name = v.getClass().getName();
+            if (name.contains("ChattingUILayout") || name.contains("MMChattingListView")
+                    || name.contains("ChattingUI")) {
+                found = v;
+            }
+            android.view.ViewParent p = v.getParent();
+            v = p instanceof View ? (View) p : null;
+        }
+        return found;
+    }
+
+    private boolean isChatAnchorGone() {
+        View a = anchorRef.get();
+        if (a == null || !a.isAttachedToWindow() || !a.isShown()) return true;
+        View scope = chatScopeRef.get();
+        if (scope != null) {
+            if (!scope.isAttachedToWindow() || !scope.isShown()) return true;
+            if (scope.getAlpha() < 0.05f) return true;
+            int w = scope.getWidth();
+            if (w > 0 && Math.abs(scope.getTranslationX()) > w * 0.12f) return true;
+        }
+        return false;
+    }
+
+    private void dismissPopup() {
+        if (dismissed) return;
+        dismissed = true;
+        restore();
+        try {
+            if (popup.isShowing()) popup.dismiss();
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    private void watchChatLifecycle() {
+        View.OnAttachStateChangeListener detachGuard = new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewDetachedFromWindow(View v) {
+                dismissPopup();
+            }
+        };
+        View a = anchorRef.get();
+        if (a != null) {
+            a.addOnAttachStateChangeListener(detachGuard);
+            undo.add(() -> a.removeOnAttachStateChangeListener(detachGuard));
+        }
+        View scope = chatScopeRef.get();
+        if (scope != null && scope != a) {
+            scope.addOnAttachStateChangeListener(detachGuard);
+            undo.add(() -> scope.removeOnAttachStateChangeListener(detachGuard));
+        }
+        ViewTreeObserver hostVto = host.getViewTreeObserver();
+        ViewTreeObserver.OnPreDrawListener hostGuard = () -> {
+            if (isChatAnchorGone()) {
+                dismissPopup();
+            }
+            return true;
+        };
+        hostVto.addOnPreDrawListener(hostGuard);
+        undo.add(() -> {
+            if (hostVto.isAlive()) hostVto.removeOnPreDrawListener(hostGuard);
+        });
     }
 
     @Override public boolean onPreDraw() {
@@ -86,6 +162,14 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
         }
         if (!(row.getParent() instanceof ViewGroup)) return false;
         if (chat ? !GlassConfig.floatingChat : !GlassConfig.floatingTabs) return false;
+        this.isChatMenu = chat;
+        if (chat) {
+            if (isChatAnchorGone()) {
+                dismissPopup();
+                return false;
+            }
+            watchChatLifecycle();
+        }
         ViewGroup card = chat ? (ViewGroup) grid : (ViewGroup) row.getParent();
         if (!chat && card.getChildCount() != 4) return false;
         if (card.getWidth() <= 0 || card.getHeight() <= 0) return false;
@@ -110,6 +194,10 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
         // two labels can live outside cg7 and have different resource ids.
         IdentityHashMap<View, Boolean> styled = new IdentityHashMap<>();
         ViewTreeObserver.OnPreDrawListener refresh = () -> {
+            if (chat && isChatAnchorGone()) {
+                dismissPopup();
+                return true;
+            }
             if (chat) tintGrid(card, row.getId(), label, dark, false);
             items.clear();
             collect(card, row.getId(), items);
@@ -251,17 +339,123 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
         return surface(list, dark, dp);
     }
 
+    private void clearPopupChrome(View card) {
+        // Clear stock WeChat 9-patch/shadow backgrounds on all popup ancestors up to PopupDecorView
+        // (preserving padding so shadow breathing room remains) and disable child clipping so our
+        // soft outer glass shadow never gets clipped into dark corners.
+        for (android.view.ViewParent p = card.getParent(); p instanceof View; p = p.getParent()) {
+            View pv = (View) p;
+            if (pv.getBackground() != null) {
+                background(pv, null);
+            }
+            if (pv instanceof ViewGroup) {
+                ViewGroup vg = (ViewGroup) pv;
+                boolean oldClipChildren = vg.getClipChildren();
+                boolean oldClipPadding = vg.getClipToPadding();
+                if (oldClipChildren || oldClipPadding) {
+                    undo.add(() -> {
+                        vg.setClipChildren(oldClipChildren);
+                        vg.setClipToPadding(oldClipPadding);
+                    });
+                    vg.setClipChildren(false);
+                    vg.setClipToPadding(false);
+                }
+            }
+        }
+    }
+
+    /**
+     * Ensure the PopupWindow's DecorView has at least {@code padPx} of transparent margin around
+     * {@code card} on all four sides so soft outer glass shadows fade out smoothly instead of
+     * being hard-clipped into 4 dark corner triangles by the tight PopupWindow surface bounds.
+     */
+    private boolean expandPopupForShadow(View card, int padPx) {
+        View decor = card.getRootView();
+        if (decor == null || decor == card || !(decor.getLayoutParams() instanceof WindowManager.LayoutParams)) {
+            return false;
+        }
+        int[] dPos = new int[2], cPos = new int[2];
+        decor.getLocationOnScreen(dPos);
+        card.getLocationOnScreen(cPos);
+        int spL = cPos[0] - dPos[0];
+        int spT = cPos[1] - dPos[1];
+        int spR = (dPos[0] + decor.getWidth()) - (cPos[0] + card.getWidth());
+        int spB = (dPos[1] + decor.getHeight()) - (cPos[1] + card.getHeight());
+        int addL = Math.max(0, padPx - spL);
+        int addT = Math.max(0, padPx - spT);
+        int addR = Math.max(0, padPx - spR);
+        int addB = Math.max(0, padPx - spB);
+        if (addL == 0 && addT == 0 && addR == 0 && addB == 0) {
+            return true;
+        }
+        WindowManager wm = (WindowManager) decor.getContext().getSystemService(android.content.Context.WINDOW_SERVICE);
+        if (wm == null) return false;
+        WindowManager.LayoutParams lp = (WindowManager.LayoutParams) decor.getLayoutParams();
+        int oldPL = decor.getPaddingLeft(), oldPT = decor.getPaddingTop();
+        int oldPR = decor.getPaddingRight(), oldPB = decor.getPaddingBottom();
+        int oldX = lp.x, oldY = lp.y, oldW = lp.width, oldH = lp.height, oldFlags = lp.flags;
+
+        decor.setPadding(oldPL + addL, oldPT + addT, oldPR + addR, oldPB + addB);
+        if (lp.width > 0) lp.width += addL + addR;
+        if (lp.height > 0) lp.height += addT + addB;
+        int absGrav = Gravity.getAbsoluteGravity(lp.gravity, decor.getLayoutDirection());
+        int hGrav = absGrav & Gravity.HORIZONTAL_GRAVITY_MASK;
+        int vGrav = lp.gravity & Gravity.VERTICAL_GRAVITY_MASK;
+        if (hGrav == Gravity.RIGHT) {
+            lp.x -= addR;
+        } else if (hGrav != Gravity.CENTER_HORIZONTAL) {
+            lp.x -= addL;
+        }
+        if (vGrav == Gravity.BOTTOM) {
+            lp.y -= addB;
+        } else if (vGrav != Gravity.CENTER_VERTICAL) {
+            lp.y -= addT;
+        }
+        if (lp.x < 0 || lp.y < 0) {
+            lp.flags |= WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+        }
+        try {
+            wm.updateViewLayout(decor, lp);
+        } catch (RuntimeException e) {
+            decor.setPadding(oldPL, oldPT, oldPR, oldPB);
+            lp.x = oldX;
+            lp.y = oldY;
+            lp.width = oldW;
+            lp.height = oldH;
+            lp.flags = oldFlags;
+            return false;
+        }
+        undo.add(() -> {
+            decor.setPadding(oldPL, oldPT, oldPR, oldPB);
+            lp.x = oldX;
+            lp.y = oldY;
+            lp.width = oldW;
+            lp.height = oldH;
+            lp.flags = oldFlags;
+            if (decor.isAttachedToWindow()) {
+                try {
+                    wm.updateViewLayout(decor, lp);
+                } catch (RuntimeException ignored) {
+                }
+            }
+        });
+        return true;
+    }
+
     private boolean surface(View card, boolean dark, float dp) {
         float radius = Math.min(24 * dp, Math.min(card.getWidth(), card.getHeight()) * .38f);
+        clearPopupChrome(card);
+        boolean hasShadowRoom = expandPopupForShadow(card, Math.round(14f * dp));
         Drawable surface = null;
         if (Build.VERSION.SDK_INT >= 31 && host.isAttachedToWindow() && host.isHardwareAccelerated()
                 && card.isHardwareAccelerated()) {
             try {
-                surface = Frost.capture(host, card, radius, dark, dp, undo);
+                surface = Frost.capture(host, card, radius, dark, dp, hasShadowRoom, undo);
             } catch (RuntimeException e) {
                 LiquidGlassModule.logErr("popup blur unavailable", e);
             }
         }
+        boolean usesFrost = surface instanceof Frost;
         if (surface == null) surface = new MenuSurface(radius, dark, dp, false);
         boolean clip = card.getClipToOutline();
         float elevation = card.getElevation();
@@ -272,8 +466,11 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
             popup.setElevation(popupElevation);
         });
         background(card, surface);
-        card.setClipToOutline(true);
-        card.setElevation(8f * dp);
+        // Frost renders its own RenderNode hardware-clipped rounded rect + soft BlurMaskFilter
+        // outer shadow (matching the floating bottom bar), so disable native elevation & View
+        // outline clipping to eliminate dark corner artifacts.
+        card.setClipToOutline(!usesFrost);
+        card.setElevation(usesFrost ? 0f : 8f * dp);
         popup.setElevation(0f);
         return true;
     }
@@ -460,28 +657,79 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
         }
     }
 
-    // Record the region under this separate popup only once. No bitmap readback.
+    // Hardware-accelerated 3D Liquid Glass menu surface matching the floating bottom bar:
+    // soft outer ambient + contact shadow behind a RenderNode running LiquidGlass3DShader.
     @android.annotation.TargetApi(31)
     private static final class Frost extends MenuSurface {
         private final RenderNode node = new RenderNode("LiquidGlass menu");
-        private Frost(float radius, boolean dark, float dp) {
+        private final Outline nodeOutline = new Outline();
+        private final RuntimeShader shader3D;
+        private final boolean uses3D;
+        private final Paint ambientShadow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint contactShadow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float radius;
+        private final float dp;
+        private final boolean dark;
+        private final boolean drawOuterShadow;
+        private int lastW = -1, lastH = -1, lastLeft = -1, lastTop = -1, lastDiffusion = -1;
+
+        private Frost(float radius, boolean dark, float dp, boolean drawOuterShadow) {
             super(radius, dark, dp, true);
+            this.radius = radius;
+            this.dp = dp;
+            this.dark = dark;
+            this.drawOuterShadow = drawOuterShadow;
+            this.shader3D = Build.VERSION.SDK_INT >= 33 ? LiquidGlass3DShader.create() : null;
+            this.uses3D = this.shader3D != null;
+            ambientShadow.setStyle(Paint.Style.FILL);
+            ambientShadow.setColor(dark ? 0x42000000 : 0x20000000);
+            ambientShadow.setMaskFilter(new BlurMaskFilter((dark ? 9f : 11f) * dp, BlurMaskFilter.Blur.OUTER));
+            contactShadow.setStyle(Paint.Style.FILL);
+            contactShadow.setColor(dark ? 0x2c000000 : 0x1c000000);
+            contactShadow.setMaskFilter(new BlurMaskFilter(2.2f * dp, BlurMaskFilter.Blur.OUTER));
         }
 
-        static Frost capture(View host, View card, float radius, boolean dark, float dp, ArrayList<Runnable> undo) {
-            Frost frost = new Frost(radius, dark, dp);
+        private void configureNode(int w, int h, int left, int top) {
+            int diffusion = GlassConfig.glassDiffusion;
+            if (w == lastW && h == lastH && left == lastLeft && top == lastTop && diffusion == lastDiffusion) {
+                return;
+            }
+            lastW = w;
+            lastH = h;
+            lastLeft = left;
+            lastTop = top;
+            lastDiffusion = diffusion;
+            float r = Math.min(radius, Math.min(w, h) * 0.45f);
+            RenderEffect pre = GlassMaterial.frost(dp, GlassMaterial.menuBlurDp());
+            if (uses3D && Build.VERSION.SDK_INT >= 33) {
+                float bevel = Math.min(9.5f * dp, Math.min(w, h) * 0.42f);
+                float refract = 9.5f * dp;
+                node.setRenderEffect(LiquidGlass3DShader.buildEffect(
+                        shader3D, pre, left, top, w, h, r, bevel, refract,
+                        0.10f, dp, GlassConfig.diffusion(), dark, w * 0.5f, h * 0.5f, 0f));
+            } else {
+                node.setRenderEffect(pre);
+            }
+            nodeOutline.setRoundRect(left, top, left + w, top + h, r);
+            node.setOutline(nodeOutline);
+            node.setClipToOutline(true);
+        }
+
+        static Frost capture(View host, View card, float radius, boolean dark, float dp,
+                             boolean drawOuterShadow, ArrayList<Runnable> undo) {
+            Frost frost = new Frost(radius, dark, dp, drawOuterShadow);
             undo.add(frost.node::discardDisplayList);
             int[] origin = new int[2], pos = new int[2];
             host.getLocationOnScreen(origin);
             card.getLocationOnScreen(pos);
-            // Include nearby pixels so the blur doesn't smear the card's edge.
             int pad = Math.round(20 * dp);
+            int cardW = card.getWidth(), cardH = card.getHeight();
             int left = Math.min(pad, Math.max(0, pos[0] - origin[0]));
             int top = Math.min(pad, Math.max(0, pos[1] - origin[1]));
-            int right = Math.min(card.getWidth() + pad, host.getWidth() + origin[0] - pos[0]);
-            int bottom = Math.min(card.getHeight() + pad, host.getHeight() + origin[1] - pos[1]);
+            int right = Math.min(cardW + pad, host.getWidth() + origin[0] - pos[0]);
+            int bottom = Math.min(cardH + pad, host.getHeight() + origin[1] - pos[1]);
             if (pos[0] < origin[0] || pos[1] < origin[1]
-                    || right < card.getWidth() || bottom < card.getHeight()) return null;
+                    || right < cardW || bottom < cardH) return null;
             frost.node.setPosition(-left, -top, right, bottom);
             RecordingCanvas canvas = frost.node.beginRecording();
             try {
@@ -490,27 +738,29 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
             } finally {
                 frost.node.endRecording();
             }
-            frost.node.setRenderEffect(GlassMaterial.frost(dp, GlassMaterial.menuBlurDp()));
+            frost.configureNode(cardW, cardH, left, top);
             // Keep the frosted backdrop synced with live window changes while open.
             ViewTreeObserver vto = host.getViewTreeObserver();
             ViewTreeObserver.OnPreDrawListener sync = () -> {
                 if (!card.isAttachedToWindow() || !host.isAttachedToWindow()) return true;
-                int[] o2 = new int[2], p2 = new int[2];
-                host.getLocationOnScreen(o2);
-                card.getLocationOnScreen(p2);
-                int l2 = Math.min(pad, Math.max(0, p2[0] - o2[0]));
-                int t2 = Math.min(pad, Math.max(0, p2[1] - o2[1]));
-                int r2 = Math.min(card.getWidth() + pad, host.getWidth() + o2[0] - p2[0]);
-                int b2 = Math.min(card.getHeight() + pad, host.getHeight() + o2[1] - p2[1]);
-                if (r2 >= card.getWidth() && b2 >= card.getHeight()) {
+                int cw = card.getWidth(), ch = card.getHeight();
+                if (cw <= 0 || ch <= 0) return true;
+                host.getLocationOnScreen(origin);
+                card.getLocationOnScreen(pos);
+                int l2 = Math.min(pad, Math.max(0, pos[0] - origin[0]));
+                int t2 = Math.min(pad, Math.max(0, pos[1] - origin[1]));
+                int r2 = Math.min(cw + pad, host.getWidth() + origin[0] - pos[0]);
+                int b2 = Math.min(ch + pad, host.getHeight() + origin[1] - pos[1]);
+                if (r2 >= cw && b2 >= ch) {
                     frost.node.setPosition(-l2, -t2, r2, b2);
                     RecordingCanvas rc = frost.node.beginRecording();
                     try {
-                        rc.translate(o2[0] - p2[0] + l2, o2[1] - p2[1] + t2);
+                        rc.translate(origin[0] - pos[0] + l2, origin[1] - pos[1] + t2);
                         host.draw(rc);
                     } finally {
                         frost.node.endRecording();
                     }
+                    frost.configureNode(cw, ch, l2, t2);
                     card.invalidate();
                 }
                 return true;
@@ -521,9 +771,22 @@ final class WeChatMenus implements View.OnAttachStateChangeListener, ViewTreeObs
             });
             return frost;
         }
+
         @Override public void draw(Canvas canvas) {
-            if (canvas.isHardwareAccelerated()) canvas.drawRenderNode(node);
-            super.draw(canvas);
+            Rect b = getBounds();
+            int w = b.width(), h = b.height();
+            if (w <= 0 || h <= 0) return;
+            float r = Math.min(radius, Math.min(w, h) * 0.45f);
+            if (drawOuterShadow) {
+                canvas.drawRoundRect(b.left, b.top, b.right, b.bottom, r, r, ambientShadow);
+                canvas.drawRoundRect(b.left, b.top, b.right, b.bottom, r, r, contactShadow);
+            }
+            if (canvas.isHardwareAccelerated()) {
+                canvas.drawRenderNode(node);
+                if (!uses3D) super.draw(canvas);
+            } else {
+                super.draw(canvas);
+            }
         }
     }
 }

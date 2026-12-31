@@ -261,6 +261,36 @@ final class WeChatComposer extends Drawable {
     private int chatNavOriginalAppearance;
     private boolean chatNavOriginalContrast;
     private boolean chatNavStyled;
+    private boolean chatNavApplied;
+    private boolean chatNavAppliedNight;
+    private final int[] tmpListLoc = new int[2];
+    private final int[] tmpRowLoc = new int[2];
+    private final int[] tmpChildLoc = new int[2];
+    private int lastBarTopInWin = Integer.MIN_VALUE;
+    private int lastMsgChildCount = -1;
+    private int lastNudgedMaxBottom = Integer.MIN_VALUE;
+    private final Runnable syncEditorLinesRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!styled || editor == null || !row.isAttachedToWindow()) return;
+            int lines = Math.max(1, editor.getLineCount());
+            if (lines == lastEditorLineCount) return;
+            boolean wasMulti = lastEditorLineCount > 1;
+            lastEditorLineCount = lines;
+            boolean multi = lines > 1;
+            if (multi != wasMulti) {
+                int desiredGravity = (editor.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK)
+                        | (multi ? Gravity.TOP : Gravity.CENTER_VERTICAL);
+                if (editor.getGravity() != desiredGravity) {
+                    editor.setGravity(desiredGravity);
+                }
+            }
+            if (!row.isLayoutRequested()) {
+                row.requestLayout();
+            }
+            row.invalidate();
+        }
+    };
     private View chatNavRoot;
     private Drawable chatNavOriginalDecorBg;
     private boolean chatNavDecorBgChanged;
@@ -681,26 +711,8 @@ final class WeChatComposer extends Drawable {
 
     private void onEditorTextChanged() {
         if (!this.styled || this.editor == null) return;
-        Runnable syncLines = () -> {
-            if (!this.styled || this.editor == null || !this.row.isAttachedToWindow()) return;
-            int lines = Math.max(1, this.editor.getLineCount());
-            if (lines != this.lastEditorLineCount) {
-                this.lastEditorLineCount = lines;
-                boolean multi = lines > 1;
-                int desiredGravity = (this.editor.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK)
-                        | (multi ? Gravity.TOP : Gravity.CENTER_VERTICAL);
-                if (this.editor.getGravity() != desiredGravity) {
-                    this.editor.setGravity(desiredGravity);
-                }
-                this.editor.requestLayout();
-                this.field.requestLayout();
-                this.row.requestLayout();
-                applyGeometry(false);
-                this.row.invalidate();
-            }
-        };
-        syncLines.run();
-        this.editor.post(syncLines);
+        this.editor.removeCallbacks(this.syncEditorLinesRunnable);
+        this.editor.post(this.syncEditorLinesRunnable);
     }
 
     private void detachInteractions() {
@@ -718,6 +730,7 @@ final class WeChatComposer extends Drawable {
             this.originalTouchDelegate = null;
         }
         if (this.editor != null && this.editorTextWatcher != null) {
+            this.editor.removeCallbacks(this.syncEditorLinesRunnable);
             this.editor.removeTextChangedListener(this.editorTextWatcher);
             this.editorTextWatcher = null;
         }
@@ -942,6 +955,9 @@ final class WeChatComposer extends Drawable {
         }
         if (chatNavWindow == null) return;
         boolean night = isNight();
+        if (chatNavApplied && chatNavAppliedNight == night) return;
+        chatNavApplied = true;
+        chatNavAppliedNight = night;
         // Make the navigation bar transparent with contrast scrim disabled so
         // the chat background and wallpaper extend immersively under the
         // gesture pill without a hard split.
@@ -982,6 +998,7 @@ final class WeChatComposer extends Drawable {
         Window window = chatNavWindow;
         chatNavWindow = null;
         chatNavStyled = false;
+        chatNavApplied = false;
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = window.getInsetsController();
             if (controller != null) {
@@ -1473,21 +1490,21 @@ final class WeChatComposer extends Drawable {
             top -= Math.max(0, probeLoc[1]);
         }
         if (messageList != null && row != null && row.isShown()) {
-            int[] listLoc = new int[2];
-            int[] rowLoc = new int[2];
-            messageList.getLocationInWindow(listLoc);
-            row.getLocationInWindow(rowLoc);
-            int listBottomInWin = listLoc[1] + messageList.getHeight();
-            int barTopInWin = rowLoc[1];
+            messageList.getLocationInWindow(tmpListLoc);
+            row.getLocationInWindow(tmpRowLoc);
+            int listBottomInWin = tmpListLoc[1] + messageList.getHeight();
+            int barTopInWin = tmpRowLoc[1];
             int barOverlap = Math.max(0, listBottomInWin - barTopInWin);
+            // Cap bar reserve to the floating composer row height so opening the IME
+            // never inflates RecyclerView padding or double-counts keyboard height.
+            int barReserve = Math.min(barOverlap, row.getHeight());
             if (viewport != null) {
                 int below = hasVisiblePanelContent() ? Math.min(footer.getTop() + row.getHeight(), bottom) : bottom;
                 int extendBelow = Math.max(0, below - chatContent.getBottom());
-                int effectiveBottom = Math.max(chatContent.getBottom(), below);
-                int padBelow = Math.max(Math.max(extendBelow, barOverlap), Math.max(0, effectiveBottom - footer.getTop()));
+                int padBelow = Math.max(extendBelow, barReserve);
                 viewport.update(-top, extendBelow, padBelow);
-            } else if (barOverlap > 0) {
-                int targetPad = barOverlap + Math.round(6f * density);
+            } else if (barReserve > 0) {
+                int targetPad = barReserve + Math.round(6f * density);
                 if (messageList.getPaddingBottom() < targetPad) {
                     messageList.setClipToPadding(false);
                     messageList.setPadding(
@@ -1497,13 +1514,16 @@ final class WeChatComposer extends Drawable {
                             targetPad);
                 }
             }
-            ensureLatestMessageAboveBar(barTopInWin);
+            int msgCount = messageList.getChildCount();
+            if (barTopInWin != lastBarTopInWin || msgCount != lastMsgChildCount || messageList.isDirty()) {
+                lastBarTopInWin = barTopInWin;
+                lastMsgChildCount = msgCount;
+                ensureLatestMessageAboveBar(barTopInWin);
+            }
         } else if (viewport != null) {
             int below = hasVisiblePanelContent() ? Math.min(footer.getTop() + row.getHeight(), bottom) : bottom;
             int extendBelow = Math.max(0, below - chatContent.getBottom());
-            int effectiveBottom = Math.max(chatContent.getBottom(), below);
-            int padBelow = Math.max(extendBelow, Math.max(0, effectiveBottom - footer.getTop()));
-            viewport.update(-top, extendBelow, padBelow);
+            viewport.update(-top, extendBelow, extendBelow);
         }
         View holder = chatWallpaperHolder;
         if (holder == null || holder.getParent() != chatContent || holder.getHeight() <= 0
@@ -1524,15 +1544,17 @@ final class WeChatComposer extends Drawable {
     private void ensureLatestMessageAboveBar(int barTopInWin) {
         if (messageList == null || !messageList.isShown() || messageList.getChildCount() == 0) return;
         // Only push up when already at the bottom (e.g. right after sending a message).
-        if (messageList.canScrollVertically(1)) return;
+        if (messageList.canScrollVertically(1)) {
+            lastNudgedMaxBottom = Integer.MIN_VALUE;
+            return;
+        }
         View last = null;
         int maxBottom = Integer.MIN_VALUE;
-        int[] childLoc = new int[2];
         for (int i = messageList.getChildCount() - 1; i >= 0; i--) {
             View child = messageList.getChildAt(i);
             if (child.getVisibility() != View.VISIBLE || child.getHeight() <= 0) continue;
-            child.getLocationInWindow(childLoc);
-            int b = childLoc[1] + child.getHeight();
+            child.getLocationInWindow(tmpChildLoc);
+            int b = tmpChildLoc[1] + child.getHeight();
             if (b > maxBottom) {
                 maxBottom = b;
                 last = child;
@@ -1542,7 +1564,12 @@ final class WeChatComposer extends Drawable {
         int desiredMaxBottom = barTopInWin - Math.round(6f * density);
         int excess = maxBottom - desiredMaxBottom;
         if (excess > 2 && excess < Math.round(240f * density)) {
-            messageList.scrollBy(0, excess);
+            if (maxBottom != lastNudgedMaxBottom) {
+                lastNudgedMaxBottom = maxBottom;
+                messageList.scrollBy(0, excess);
+            }
+        } else {
+            lastNudgedMaxBottom = Integer.MIN_VALUE;
         }
     }
 
@@ -1562,6 +1589,31 @@ final class WeChatComposer extends Drawable {
             canvas.translate(probeLoc[0] - originInWindow[0], probeLoc[1] - originInWindow[1]);
             chatBackgroundRoot.getBackground().draw(canvas);
             canvas.restoreToCount(save);
+        }
+        if (canvas.isHardwareAccelerated() && messageList != null && messageList.isShown()
+                && chatWallpaperHolder != null && chatWallpaperHolder.isShown()) {
+            chatWallpaperHolder.getLocationInWindow(probeLoc);
+            int save = canvas.save();
+            canvas.translate(probeLoc[0] - originInWindow[0], probeLoc[1] - originInWindow[1]);
+            chatWallpaperHolder.draw(canvas);
+            canvas.restoreToCount(save);
+            int minY = originInWindow[1] - backdropPad;
+            int maxY = originInWindow[1] + Math.max(row.getHeight(), lastBackdropH) + backdropPad;
+            for (int i = 0; i < messageList.getChildCount(); i++) {
+                View child = messageList.getChildAt(i);
+                if (child.getVisibility() != View.VISIBLE || child.getAlpha() <= 0f || child.getHeight() <= 0) {
+                    continue;
+                }
+                child.getLocationInWindow(probeLoc);
+                if (probeLoc[1] >= maxY || probeLoc[1] + child.getHeight() <= minY) {
+                    continue;
+                }
+                int cs = canvas.save();
+                canvas.translate(probeLoc[0] - originInWindow[0], probeLoc[1] - originInWindow[1]);
+                child.draw(canvas);
+                canvas.restoreToCount(cs);
+            }
+            return;
         }
         View source = canvas.isHardwareAccelerated() ? chatContent : chatWallpaperHolder;
         if (source == null || !source.isShown()) return;

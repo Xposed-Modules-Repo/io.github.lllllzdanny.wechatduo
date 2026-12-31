@@ -55,6 +55,8 @@ final class LiquidGlassInstaller {
     private static long sTabRowEmptySinceMs;
     private static boolean sTabStructureRefreshPosted;
     private static int sTabStructureSignature;
+    private static int sLastRootWidth;
+    private static long sLastFrostCheckMs;
     private static final int[] sLoc = new int[2];
     private static final int[] sPos = new int[2];
     private static WeakReference<Activity> sActivityRef = new WeakReference<>(null);
@@ -455,6 +457,11 @@ final class LiquidGlassInstaller {
     }
 
     private static void dropBottomFrostAll() {
+        long now = SystemClock.uptimeMillis();
+        if (now - sLastFrostCheckMs < 250L) {
+            return;
+        }
+        sLastFrostCheckMs = now;
         ViewGroup viewGroup = sPagerRef.get();
         if (viewGroup == null) {
             return;
@@ -608,22 +615,19 @@ final class LiquidGlassInstaller {
         if (i <= 0) {
             return;
         }
-        int i2 = 0;
-        while (true) {
-            ArrayList<WeakReference<ViewGroup>> arrayList = sPaddedScrollers;
-            if (i2 >= arrayList.size()) {
-                return;
-            }
+        ArrayList<WeakReference<ViewGroup>> arrayList = sPaddedScrollers;
+        for (int i2 = arrayList.size() - 1; i2 >= 0; i2--) {
             ViewGroup viewGroup = arrayList.get(i2).get();
-            if (viewGroup != null) {
-                if (viewGroup.getClipToPadding()) {
-                    viewGroup.setClipToPadding(false);
-                }
-                if (viewGroup.getPaddingBottom() != i) {
-                    viewGroup.setPadding(viewGroup.getPaddingLeft(), viewGroup.getPaddingTop(), viewGroup.getPaddingRight(), i);
-                }
+            if (viewGroup == null) {
+                arrayList.remove(i2);
+                continue;
             }
-            i2++;
+            if (viewGroup.getClipToPadding()) {
+                viewGroup.setClipToPadding(false);
+            }
+            if (viewGroup.getPaddingBottom() != i) {
+                viewGroup.setPadding(viewGroup.getPaddingLeft(), viewGroup.getPaddingTop(), viewGroup.getPaddingRight(), i);
+            }
         }
     }
 
@@ -765,12 +769,20 @@ final class LiquidGlassInstaller {
             return 0;
         }
         int iRound = Math.round(f * 4.0f);
-        int width = viewGroup.getRootView().getWidth();
-        if (width <= 0) {
-            width = viewGroup.getResources().getDisplayMetrics().widthPixels;
+        View rootView = viewGroup.getRootView();
+        int width = rootView != null ? rootView.getWidth() : 0;
+        int height = rootView != null ? rootView.getHeight() : 0;
+        if (width <= 0 || height <= 0) {
+            android.util.DisplayMetrics dm = viewGroup.getResources().getDisplayMetrics();
+            if (width <= 0) width = dm.widthPixels;
+            if (height <= 0) height = dm.heightPixels;
         }
+        sLastRootWidth = width;
+        // Keep the floating pill compact and centered in landscape instead of
+        // stretching across the full landscape width, and always fit portrait.
+        int effectiveWidth = height > 0 ? Math.min(width, height) : width;
         int i = iRound * 2;
-        int iMax = Math.max(1, (Math.round(width * GlassConfig.BAR_WIDTH_FRACTION) - i) / iTabCount);
+        int iMax = Math.max(1, (Math.round(effectiveWidth * GlassConfig.BAR_WIDTH_FRACTION) - i) / iTabCount);
         for (int i2 = 0; i2 < childCount; i2++) {
             View childAt = viewGroup.getChildAt(i2);
             if (childAt.getVisibility() != View.GONE && (layoutParams = childAt.getLayoutParams()) != null) {
@@ -944,7 +956,14 @@ final class LiquidGlassInstaller {
             return true;
         }
         int iTabStructureSignature = tabStructureSignature(viewGroupFindTabRow);
-        if (viewGroupFindTabRow == sTabRowRef.get() && iTabStructureSignature == sTabStructureSignature) {
+        View rootView = liquidGlassHostLayout.getRootView();
+        int rootW = rootView != null ? rootView.getWidth() : 0;
+        if (rootW <= 0) {
+            rootW = liquidGlassHostLayout.getResources().getDisplayMetrics().widthPixels;
+        }
+        if (viewGroupFindTabRow == sTabRowRef.get()
+                && iTabStructureSignature == sTabStructureSignature
+                && (sLastRootWidth == 0 || rootW == sLastRootWidth)) {
             return false;
         }
         sTabStructureRefreshPosted = true;
@@ -997,9 +1016,11 @@ final class LiquidGlassInstaller {
                         dropletDragController.setTabRow(viewGroupFindTabRow);
                     }
                     sLastIndex = -1;
+                    sDropletGeometryKey = 0;
                     viewGroupFindTabRow.requestLayout();
                     view.requestLayout();
                     liquidGlassHostLayout.requestLayout();
+                    liquidGlassHostLayout.invalidate();
                     String name = viewGroupFindTabRow.getClass().getName();
                     int childCount = viewGroupFindTabRow.getChildCount();
                     int i3 = layoutParams2 == null ? 0 : layoutParams2.width;

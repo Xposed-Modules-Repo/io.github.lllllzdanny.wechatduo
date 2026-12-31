@@ -55,7 +55,7 @@ public class LiquidGlassModule extends XposedModule {
     static void hookChatBottomSpace(java.lang.reflect.Method getter) {
         sSelf.hook(getter).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
             Object value = chain.proceed();
-            int extra = ChatViewport.extra(chain.getThisObject(), 1);
+            int extra = ChatViewport.extra(chain.getThisObject(), 2);
             if (extra == 0) return value;
             if (!chatGapLogged && (Integer) value > 0) {
                 chatGapLogged = true;

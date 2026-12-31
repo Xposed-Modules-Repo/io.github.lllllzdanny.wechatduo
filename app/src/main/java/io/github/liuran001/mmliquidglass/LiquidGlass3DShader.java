@@ -106,9 +106,9 @@ final class LiquidGlass3DShader {
             "        float gain = clamp(1.0 - luma * rollOff, 0.0, 1.0);\n" +
             "        float3 darkC = mix(float3(luma * gain), innerColor * gain, 1.0 + 0.3 * (1.0 - gain));\n" +
             "        float dl = dot(darkC, float3(0.2126, 0.7152, 0.0722));\n" +
-            "        color = (dl * (1.125 - 0.125) + 0.125) + (darkC - dl) * 1.30;\n" +
-            "        float fillA = 0.50 * upper;\n" +
-            "        color = mix(color, float3(0.125), fillA);\n" +
+            "        color = (dl * (1.088 - 0.088) + 0.088) + (darkC - dl) * 1.30;\n" +
+            "        float fillA = 0.46 * upper;\n" +
+            "        color = mix(color, float3(0.088), fillA);\n" +
             "    } else {\n" +
             "        color = (luma * (1.03 - 0.40) + 0.40) + (innerColor - luma) * 1.20;\n" +
             "        float fillA = uDiffusion < 0.5 ? (0.20 * lower) : (0.20 + 0.30 * upper);\n" +

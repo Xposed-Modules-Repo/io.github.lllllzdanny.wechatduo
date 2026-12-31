@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.lllllzdanny.wechatduo"
         minSdk = 26
         targetSdk = 34
-        versionCode = providers.gradleProperty("releaseCode").map { it.toInt() }.orElse(133).get()
-        versionName = providers.gradleProperty("releaseVersion").orElse("0.5.7").get()
+        versionCode = providers.gradleProperty("releaseCode").map { it.toInt() }.orElse(142).get()
+        versionName = providers.gradleProperty("releaseVersion").orElse("0.5.10").get()
     }
 
     buildFeatures {

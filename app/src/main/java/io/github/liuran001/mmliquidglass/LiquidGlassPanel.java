@@ -161,17 +161,24 @@ final class LiquidGlassPanel extends View {
             this.mRecapturedLastFrame = false;
             return false;
         }
-        boolean z = (this.mCaptured && this.mRecapturedLastFrame && !viewGroup.isDirty()) ? false : true;
-        if (!z) {
+        boolean dirty = !this.mCaptured || viewGroup.isDirty();
+        if (!dirty) {
             ViewGeom.unscaledScreenPos(this, this.mProbe);
             int[] iArr = this.mProbe;
-            int i = iArr[0];
             int[] iArr2 = this.mCapturedAt;
-            z = (i == iArr2[0] && iArr[1] == iArr2[1]
-                    && Math.abs(ViewGeom.cumulativeScale(this) - this.mCapturedScale) < 0.05f) ? false : true;
+            dirty = iArr[0] != iArr2[0] || iArr[1] != iArr2[1]
+                    || Math.abs(ViewGeom.cumulativeScale(this) - this.mCapturedScale) >= 0.05f;
         }
-        this.mRecapturedLastFrame = z;
-        return z;
+        if (dirty) {
+            // Capture now and allow exactly one settle frame after motion stops.
+            this.mRecapturedLastFrame = true;
+            return true;
+        }
+        if (this.mRecapturedLastFrame) {
+            this.mRecapturedLastFrame = false;
+            return true;
+        }
+        return false;
     }
 
     private void drawPanel(Canvas canvas, int i, int i2, float f, RenderNode renderNode, int[] iArr, float f2) {

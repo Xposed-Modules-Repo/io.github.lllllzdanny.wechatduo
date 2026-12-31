@@ -609,6 +609,7 @@ final class LiquidGlassHostLayout extends FrameLayout {
         if (mDarkMode) accent = TabTint.nightInk(accent);
         mAccentPaint.setColorFilter(TabColors.tint(accent));
         mAccentPaint.setAlpha(255);
+        boolean usedLens = false;
         if (hasSliderClip) {
             float lensP = (mIndicator instanceof DropletPanel)
                     ? Math.max(0.0f, Math.min(1.0f, ((DropletPanel) mIndicator).progress()))
@@ -618,7 +619,6 @@ final class LiquidGlassHostLayout extends FrameLayout {
             // rendering quickly instead of lingering blurry during release.
             float tabLensLinear = Math.max(0.0f, Math.min(1.0f, (lensP - 0.18f) / 0.82f));
             float tabLensP = tabLensLinear * tabLensLinear;
-            boolean usedLens = false;
             if (Build.VERSION.SDK_INT >= 33 && tabLensP > DropletPanel.PREVIEW_THRESHOLD && canvas.isHardwareAccelerated()) {
                 try {
                     if (mSliderLensShader == null) {
@@ -721,12 +721,9 @@ final class LiquidGlassHostLayout extends FrameLayout {
         }
         if (!mBadgeExclusions.isEmpty()) {
             int save = canvas.save();
-            boolean skipInsideSlider = hasSliderClip
-                    && Build.VERSION.SDK_INT >= 33
-                    && (mIndicator instanceof DropletPanel)
-                    && ((DropletPanel) mIndicator).progress() > DropletPanel.PREVIEW_THRESHOLD
-                    && canvas.isHardwareAccelerated();
-            if (skipInsideSlider) {
+            // Match the exact usedLens flag from above so badges inside the
+            // slider never disappear during the 0.005..0.24 glass-to-pill tail.
+            if (usedLens) {
                 canvas.clipOutPath(this.mSliderClip);
             }
             if (scaledBar) {

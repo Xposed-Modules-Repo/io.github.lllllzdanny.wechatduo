@@ -15,13 +15,13 @@ final class ChatViewport {
     private final ViewGroup.MarginLayoutParams margins;
     private final int topMargin, bottomMargin;
     private final Object manager;
-    private final int[] insets = new int[2];
+    private final int[] insets = new int[3];
     private int marginAbove, marginBelow;
 
     static int extra(Object manager, int side) {
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return 0;
         int[] insets = EXTRAS.get(manager);
-        return insets == null ? 0 : insets[side];
+        return insets == null || side < 0 || side >= insets.length ? 0 : insets[side];
     }
 
     // When history is prepended, WeChat passes an attached row's absolute top
@@ -105,9 +105,11 @@ final class ChatViewport {
             EXTRAS.put(list, insets);
             EXTRAS.put(wrapper, insets);
         }
-        if (insets[0] == above && insets[1] == padBelow && marginAbove == above && marginBelow == extendBelow) return;
+        if (insets[0] == above && insets[1] == padBelow && insets[2] == extendBelow
+                && marginAbove == above && marginBelow == extendBelow) return;
         insets[0] = above;
         insets[1] = padBelow;
+        insets[2] = extendBelow;
         marginAbove = above;
         marginBelow = extendBelow;
         margins.topMargin = topMargin - above;
