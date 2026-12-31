@@ -289,6 +289,7 @@ final class WeChatComposer extends Drawable {
     private int lastAdapterItemCount = -1;
     private int lastDistFromBottom = -1;
     private int lastNudgedMaxBottom = Integer.MIN_VALUE;
+    private View lastAnimatedSentChild;
     private boolean userReadingHistory;
     private boolean hadNonEmptyEditorText;
     private long userSentUntilMs;
@@ -1727,6 +1728,7 @@ final class WeChatComposer extends Drawable {
             if (userDragging || userScrolledUp) {
                 pendingBottomRevealUntilMs = 0L;
                 pendingNudgeAfterSettle = false;
+                clearSentGlideAnimations();
             }
 
             // Update manual history-scroll state:
@@ -1821,22 +1823,58 @@ final class WeChatComposer extends Drawable {
         if (messageList == null || dy <= 0) return;
         ensureRvReflection();
         int durationMs = Math.max(180, Math.min(340, 160 + Math.round(dy / (density * 4f))));
-        try {
-            if (rvSmoothScrollBy4 != null) {
-                rvSmoothScrollBy4.invoke(messageList, 0, dy, SMOOTH_SCROLL_INTERPOLATOR, durationMs);
-                return;
+        final ViewGroup list = messageList;
+        list.post(() -> {
+            if (messageList != list || !list.isAttachedToWindow()) return;
+            try {
+                if (rvSmoothScrollBy4 != null) {
+                    rvSmoothScrollBy4.invoke(list, 0, dy, SMOOTH_SCROLL_INTERPOLATOR, durationMs);
+                    return;
+                }
+                if (rvSmoothScrollBy3 != null) {
+                    rvSmoothScrollBy3.invoke(list, 0, dy, SMOOTH_SCROLL_INTERPOLATOR);
+                    return;
+                }
+                if (rvSmoothScrollBy2 != null) {
+                    rvSmoothScrollBy2.invoke(list, 0, dy);
+                    return;
+                }
+            } catch (Throwable ignored) {
             }
-            if (rvSmoothScrollBy3 != null) {
-                rvSmoothScrollBy3.invoke(messageList, 0, dy, SMOOTH_SCROLL_INTERPOLATOR);
-                return;
-            }
-            if (rvSmoothScrollBy2 != null) {
-                rvSmoothScrollBy2.invoke(messageList, 0, dy);
-                return;
-            }
-        } catch (Throwable ignored) {
+            list.scrollBy(0, dy);
+        });
+    }
+
+    private void glideSentMessageUp(View lastChild) {
+        if (messageList == null || lastChild == null || lastChild == lastAnimatedSentChild) return;
+        int shift = Math.min(lastChild.getHeight(), Math.round(140f * density));
+        if (shift <= 4) return;
+        lastAnimatedSentChild = lastChild;
+        int durationMs = Math.max(180, Math.min(280, 160 + Math.round(shift / (density * 4f))));
+        int count = messageList.getChildCount();
+        for (int i = 0; i < count; i++) {
+            View child = messageList.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE || child.getHeight() <= 0) continue;
+            child.animate().cancel();
+            child.setTranslationY(shift);
+            child.animate()
+                    .translationY(0f)
+                    .setDuration(durationMs)
+                    .setInterpolator(SMOOTH_SCROLL_INTERPOLATOR)
+                    .start();
         }
-        messageList.scrollBy(0, dy);
+    }
+
+    private void clearSentGlideAnimations() {
+        if (messageList == null) return;
+        int count = messageList.getChildCount();
+        for (int i = 0; i < count; i++) {
+            View child = messageList.getChildAt(i);
+            if (child.getTranslationY() != 0f) {
+                child.animate().cancel();
+                child.setTranslationY(0f);
+            }
+        }
     }
 
     private int recyclerScrollState() {
@@ -1916,6 +1954,9 @@ final class WeChatComposer extends Drawable {
         // If the chat has few messages that don't even reach the floating bar and
         // there is nothing left to scroll below, leave its real spacing untouched.
         if ((dist <= 0) && excess <= 2) {
+            if (forceToBottom && maxBottom >= desiredMaxBottom - Math.round(160f * density)) {
+                glideSentMessageUp(last);
+            }
             lastNudgedMaxBottom = Integer.MIN_VALUE;
             pendingBottomRevealUntilMs = 0L;
             return;
