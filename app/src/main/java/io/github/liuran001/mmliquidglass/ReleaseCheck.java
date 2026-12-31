@@ -5,9 +5,14 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ClipDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.BackgroundColorSpan;
@@ -18,16 +23,23 @@ import android.text.style.TypefaceSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.core.content.FileProvider;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Locale;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.net.ssl.HttpsURLConnection;
 
 final class ReleaseCheck {
@@ -44,6 +56,7 @@ final class ReleaseCheck {
     private static final String KEY_AUTO_CHECK = "auto_check_update";
     private static final String KEY_UPDATE_SOURCE = "update_source";
     private static final Executor WORKER = Executors.newSingleThreadExecutor();
+    private static final Executor DOWNLOADER = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     static boolean checking;
     static boolean manualPending;
@@ -207,8 +220,15 @@ final class ReleaseCheck {
         }
 
         if (tag != null && error == null) {
+            String targetUrl = url != null && !url.isEmpty() ? url : downloadUrl(context);
             dialog.button("暂不下载", false, null);
-            dialog.button("立即下载", true, () -> openUrl(context, url != null && !url.isEmpty() ? url : downloadUrl(context)));
+            dialog.button("立即下载", true, () -> {
+                if (isApkUrl(targetUrl)) {
+                    downloadAndInstall(context, dark, tag, targetUrl);
+                } else {
+                    openUrl(context, targetUrl);
+                }
+            });
         } else {
             dialog.button("关闭", false, null);
             String pageBtn = source == SOURCE_CDN ? "前往 CDN 发布页" : "前往 GitHub";
@@ -412,6 +432,213 @@ final class ReleaseCheck {
         } catch (android.content.ActivityNotFoundException e) {
             Toast.makeText(context, "未找到可用的浏览器或下载器", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private static boolean isApkUrl(String url) {
+        if (url == null) return false;
+        String lower = url.toLowerCase(Locale.ROOT);
+        int q = lower.indexOf('?');
+        if (q >= 0) lower = lower.substring(0, q);
+        return lower.endsWith(".apk");
+    }
+
+    private static void downloadAndInstall(Context context, boolean dark, String tag, String url) {
+        Context app = context.getApplicationContext();
+        AtomicBoolean cancelled = new AtomicBoolean(false);
+        GlassDialog progressDialog = new GlassDialog(context, dark, "正在下载 " + tag);
+        progressDialog.setCanceledOnTouchOutside(false);
+
+        TextView statusView = progressDialog.label("正在连接下载源…", 14, progressDialog.ink);
+        statusView.setLineSpacing(progressDialog.dp(3), 1f);
+        progressDialog.panel.addView(statusView);
+
+        ProgressBar progressBar = new ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
+        progressBar.setMax(1000);
+        progressBar.setProgress(0);
+        progressBar.setIndeterminate(true);
+        int barH = progressDialog.dp(10);
+        GradientDrawable track = new GradientDrawable();
+        track.setColor(progressDialog.trackBg);
+        track.setCornerRadius(barH / 2f);
+        GradientDrawable fill = new GradientDrawable();
+        fill.setColor(progressDialog.accent);
+        fill.setCornerRadius(barH / 2f);
+        LayerDrawable layers = new LayerDrawable(new Drawable[]{
+                track, new ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL)
+        });
+        layers.setId(0, android.R.id.background);
+        layers.setId(1, android.R.id.progress);
+        progressBar.setProgressDrawable(layers);
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(-1, barH);
+        pbLp.topMargin = progressDialog.dp(14);
+        pbLp.bottomMargin = progressDialog.dp(10);
+        progressDialog.panel.addView(progressBar, pbLp);
+
+        LinearLayout infoRow = new LinearLayout(context);
+        infoRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView sizeView = progressDialog.label("准备中…", 12, progressDialog.muted);
+        TextView speedView = progressDialog.label("", 12, progressDialog.muted);
+        infoRow.addView(sizeView, new LinearLayout.LayoutParams(0, -2, 1f));
+        infoRow.addView(speedView, new LinearLayout.LayoutParams(-2, -2));
+        progressDialog.panel.addView(infoRow, new LinearLayout.LayoutParams(-1, -2));
+
+        progressDialog.setOnCancelListener(d -> cancelled.set(true));
+        progressDialog.button("取消下载", false, () -> cancelled.set(true));
+        progressDialog.show();
+
+        DOWNLOADER.execute(() -> {
+            File updateDir = new File(app.getCacheDir(), "updates");
+            if (!updateDir.exists()) updateDir.mkdirs();
+            File[] oldFiles = updateDir.listFiles();
+            if (oldFiles != null) {
+                for (File f : oldFiles) {
+                    if (f.isFile()) f.delete();
+                }
+            }
+            String safeTag = tag.replaceAll("[^0-9A-Za-z._-]", "_");
+            File partFile = new File(updateDir, "WeChatDuo-" + safeTag + ".apk.part");
+            File apkFile = new File(updateDir, "WeChatDuo-" + safeTag + ".apk");
+
+            HttpURLConnection conn = null;
+            try {
+                conn = openDownloadConnection(url, 8);
+                int status = conn.getResponseCode();
+                if (status != HttpURLConnection.HTTP_OK) {
+                    throw new IOException("下载源返回 HTTP " + status);
+                }
+                long total = conn.getContentLengthLong();
+                long downloaded = 0L;
+                long lastUiMs = 0L;
+                long lastSpeedMs = SystemClock.uptimeMillis();
+                long lastSpeedBytes = 0L;
+                double speedBps = 0d;
+
+                try (InputStream in = conn.getInputStream();
+                     FileOutputStream out = new FileOutputStream(partFile)) {
+                    byte[] buf = new byte[16 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        if (cancelled.get()) {
+                            partFile.delete();
+                            return;
+                        }
+                        out.write(buf, 0, n);
+                        downloaded += n;
+                        long now = SystemClock.uptimeMillis();
+                        if (now - lastSpeedMs >= 400L) {
+                            speedBps = (downloaded - lastSpeedBytes) * 1000d / Math.max(1L, now - lastSpeedMs);
+                            lastSpeedMs = now;
+                            lastSpeedBytes = downloaded;
+                        }
+                        if (now - lastUiMs >= 80L || (total > 0 && downloaded >= total)) {
+                            lastUiMs = now;
+                            final long cur = downloaded;
+                            final long tot = total;
+                            final double spd = speedBps;
+                            MAIN.post(() -> {
+                                if (!progressDialog.isShowing() || cancelled.get()) return;
+                                if (tot > 0) {
+                                    progressBar.setIndeterminate(false);
+                                    int pct = (int) Math.min(100, (cur * 100L) / tot);
+                                    progressBar.setProgress((int) Math.min(1000, (cur * 1000L) / tot));
+                                    statusView.setText("正在下载安装包… " + pct + "%");
+                                    sizeView.setText(formatBytes(cur) + " / " + formatBytes(tot));
+                                } else {
+                                    statusView.setText("正在下载安装包…");
+                                    sizeView.setText(formatBytes(cur));
+                                }
+                                speedView.setText(spd > 0 ? formatBytes((long) spd) + "/s" : "");
+                            });
+                        }
+                    }
+                    out.flush();
+                }
+
+                if (cancelled.get()) {
+                    partFile.delete();
+                    return;
+                }
+                if (partFile.length() <= 0) {
+                    partFile.delete();
+                    throw new IOException("下载的安装包为空");
+                }
+                if (apkFile.exists()) apkFile.delete();
+                if (!partFile.renameTo(apkFile)) {
+                    throw new IOException("无法保存安装包文件");
+                }
+
+                MAIN.post(() -> {
+                    if (progressDialog.isShowing()) progressDialog.dismiss();
+                    if (!cancelled.get()) {
+                        installApk(context, apkFile);
+                    }
+                });
+            } catch (Exception e) {
+                partFile.delete();
+                if (cancelled.get()) return;
+                String msg = e.getMessage();
+                String errText = (msg == null || msg.isEmpty()) ? "网络连接中断，请稍后重试。" : msg;
+                MAIN.post(() -> {
+                    if (progressDialog.isShowing()) progressDialog.dismiss();
+                    GlassDialog fail = new GlassDialog(context, dark, "下载失败");
+                    TextView body = fail.label(errText, 14, fail.muted);
+                    body.setLineSpacing(fail.dp(4), 1f);
+                    fail.panel.addView(body);
+                    fail.button("浏览器下载", false, () -> openUrl(context, url));
+                    fail.button("重试", true, () -> downloadAndInstall(context, dark, tag, url));
+                    fail.show();
+                });
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
+    private static HttpURLConnection openDownloadConnection(String urlStr, int maxRedirects) throws IOException {
+        String current = urlStr;
+        for (int i = 0; i <= maxRedirects; i++) {
+            HttpURLConnection conn = (HttpURLConnection) new URL(current).openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(20000);
+            conn.setUseCaches(false);
+            conn.setRequestProperty("User-Agent", "WeChatDuo-Android");
+            int code = conn.getResponseCode();
+            if (code == HttpURLConnection.HTTP_MOVED_PERM
+                    || code == HttpURLConnection.HTTP_MOVED_TEMP
+                    || code == HttpURLConnection.HTTP_SEE_OTHER
+                    || code == 307 || code == 308) {
+                String loc = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (loc == null || loc.isEmpty()) {
+                    throw new IOException("重定向地址为空");
+                }
+                current = new URL(new URL(current), loc).toString();
+                continue;
+            }
+            return conn;
+        }
+        throw new IOException("下载重定向次数过多");
+    }
+
+    private static void installApk(Context context, File apkFile) {
+        try {
+            Uri uri = FileProvider.getUriForFile(
+                    context, context.getPackageName() + ".fileprovider", apkFile);
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, "application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            context.startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(context, "调起系统安装器失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private static String formatBytes(long bytes) {
+        if (bytes < 1024L) return bytes + " B";
+        double kb = bytes / 1024d;
+        if (kb < 1024d) return String.format(Locale.US, "%.1f KB", kb);
+        return String.format(Locale.US, "%.2f MB", kb / 1024d);
     }
 
     private static String fetch(Context app, int source) throws Exception {
